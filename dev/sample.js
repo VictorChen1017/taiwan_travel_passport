@@ -54,7 +54,8 @@ async function build() {
     multiDay(out, 2025, 8, 2, pick(baiyue.slice(14), 0.12).map(p => [p[2], p[3]]), 2);
     multiDay(out, 2019, 11, 2, pick(xiao, 0.3).map(p => [p[2], p[3]]), 2);
     // 景點、離島、極點：有代表點的挑一部分，分散在各年
-    const places = pick(ach.places.map(p => (p.points && p.points[0]) || p.rep).filter(Boolean), 0.45);
+    const placeDefs = ach.defs.filter(d => ['radius', 'units', 'area'].includes(d.judge.type));
+    const places = pick(placeDefs.map(p => (p.judge.points && p.judge.points[0]) || p.rep).filter(Boolean), 0.45);
     places.forEach((p, i) => trip(out, 2019 + (i % 8), month(2019 + (i % 8)), 1 + Math.floor(rand() * 27), [p]));
 
     const n = out.length;

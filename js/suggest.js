@@ -77,8 +77,10 @@ function indexOf(stats, data) {
             stCells.get(c.st).push({ a, c });
         }
     }
-    const placeDef = new Map(data.achievements.places.map(p => [p.id, p]));
-    const festDef = new Map(data.achievements.festivals.map(f => [f.id, f]));
+    // 成就定義（achievements.json 的 defs）：地點類與節慶，判定參數在 judge
+    const defs = data.achievements.defs;
+    const placeDef = new Map(defs.filter(d => ['radius', 'units', 'area'].includes(d.judge.type)).map(p => [p.id, p]));
+    const festDef = new Map(defs.filter(d => d.group === 'festival').map(f => [f.id, f]));
     const rep = new Map(data.mapTown.paths.map(p => [p.code, p.c || null]));
     return { town, county, ach, stCells, placeDef, festDef, rep };
 }
@@ -110,18 +112,19 @@ function targetsOf(code, ix, data) {
         } else if (kind === 'place' || kind === 'area') {
             const a = ix.ach.get(id), p = ix.placeDef.get(id);
             if (!a || !p) continue;
-            const at = p.points ? p.points[0] : p.rep;
+            const pts = p.judge.points;
+            const at = pts ? pts[0] : p.rep;
             out.push({ kind, key, name: a.name, sub: a.section || '', done: a.done, lat: at?.[0], lng: at?.[1],
-                       add: at ? { target: id, label: a.name, lat: at[0], lng: at[1], area: !p.points } : null, cards: [] });
+                       add: at ? { target: id, label: a.name, lat: at[0], lng: at[1], area: !pts } : null, cards: [] });
         } else if (kind === 'fest') {
             const f = ix.festDef.get(id), a = ix.ach.get(id);
             if (!f) continue;
             if (sub) {
-                const pl = f.places.find(x => x.code === sub);
+                const pl = f.judge.places.find(x => x.code === sub);
                 if (!pl) continue;
                 out.push({ kind, key, name: pl.name, sub: f.name, done: !!a?.cells?.some(c => c.code === sub), lat: pl.lat, lng: pl.lng, add: null, cards: [] });
             } else {
-                const pt = f.points[0];
+                const pt = f.judge.points[0];
                 out.push({ kind, key, name: f.name, sub: a ? `活動期間有足跡，每年一個章（已去過 ${a.cells.length} 年）` : '活動期間有足跡，每年一個章',
                            done: false, lat: pt[0], lng: pt[1], add: null, cards: [] });
             }

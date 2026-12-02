@@ -165,6 +165,8 @@
 |---|---|
 | `js/core/geo.js` | TopoJSON 解碼、`PolygonIndex`（點在哪個面內）、`PointIndex`（半徑查詢）、距離、`toGeoJSON` |
 | `js/core/compute.js` | `prepareStatic()`（建索引一次）、`compute(records, S, {mode, now})` → `{stats, ctx}`、`detail(ctx, id)` |
+| `js/core/judges.js` | 成就判定器（2026-12-02）：每種 `judge.type` 一個函式 `(def, ix) → [成就]`（count、conquer、visit、dayMax、yearMax、unitMax、allOf、stations、radius、units、area、festYears、festPlaces），不碰畫面、不讀檔；手搓迷霧後端各寫一個 SQL 版本 |
+| `js/core/fmt.js` | 日期、數字格式、文案模板 `fill()` |
 | `js/core/data.js` | 載入 `data/`（以 `version.json` 的雜湊當快取參數） |
 | `js/worker/compute.worker.js` | module worker：`init`／`compute`／`detail` 訊息 |
 | `js/core/client.js` | 主執行緒端 `FogClient`（Promise 包裝；`compute` 會轉移陣列給 Worker） |
@@ -219,7 +221,7 @@
 | `villages.topo.json` | 村里界線，判定用；**整層不留縫簡化約 10 m（`ST_CoverageSimplify` 0.0001 度），再量化到 1e-5 度（約 1.1 m）** | 4,388 KB（1,370 KB） |
 | `areas.topo.json` | 國家公園與保護區 48 個範圍（已排除重複 12、手動略過 2），簡化容許值約 1 m | 541 KB（162 KB） |
 | `shapes.topo.json` | 明細小地圖用的範圍外框 73 個（以村里或保護區判定的地點；聯集後依大小簡化，村里聯集只留外環以去掉細縫） | 221 KB（77 KB），延遲載入 |
-| `achievements.json` | 里程碑、旅行門檻、地點類成就 172 個、節慶與民俗活動；town／village 定義**已展開成村里代碼清單**。程式固定產生的成就（里程碑、制霸、四極全制霸、旅行）與集點卡的名稱、說明、圖示、等級、補充說明也在這裡（`milestone_units`、`fixed`、`cards`，文字用 `{target}` 等代號，2026-12-02 起；計算程式不再寫死文案） | 43 KB（9 KB） |
+| `achievements.json` | **單一成就定義清單 `defs`**（依顯示順序 188 筆；里程碑與百岳、鐵道集點卡各一筆、計算時展開）＋成就明細的欄位與說明 `details`。每筆有名稱、說明、圖示、等級等文案（`{target}` 等代號由前端填入）與 `judge`（判定器名稱＋參數）；計算程式 `js/core/compute.js` 依清單逐筆呼叫 `js/core/judges.js` 的判定器，明細也依判定器分派（2026-12-02 起，移植說明 §7-1）。town／village 已展開成村里代碼清單 | 52 KB（10 KB） |
 | `peaks.json` | 百岳、小百岳各 100 座 | 9 KB（4 KB） |
 | `rail.json` | 車站 548（含多點的全部點位）、卡片 25、路線制霸 31；卡片已組好 | 93 KB（16 KB） |
 
@@ -333,7 +335,7 @@ photo_fog_static/
 │  └─ adapters/    exif.js、gphotos.js、gtimeline.js（第 4～6 階段）
 ├─ data/           靜態資料（§7）
 ├─ dev/            compare.html（計算核心比對，開發用）
-├─ tools/          export_static.php、topojson.php、lib.php、config/、dev/export_legacy_test.php
+├─ tools/          export_static.php、topojson.php、lib.php、config/（開發用測試資料 test/legacy/ 不再由本 repo 的工具產生，2026-12-02 移除）
 ├─ test/           個人測試資料（git 忽略）
 └─ docs/           SPEC.md
 ```

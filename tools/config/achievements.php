@@ -2,14 +2,16 @@
 // 迷霧探索的成就定義（tools/export_static.php 讀取，匯出成 data/ 的靜態 JSON）
 // 本檔 2026-11-20 複製自 photo_monitor_ver202611/config/，之後以本檔為準（改完重新執行 tools/export_static.php）
 //
-// 要新增成就：在對應的清單加一筆即可，不必改計算程式。
+// 要新增成就：在對應的清單加一筆即可，不必改計算程式（沿用既有的判定器；新的判定器要在護照 js/core/judges.js 與手搓迷霧後端各寫一次）。
+// 匯出時依 order 組成單一定義清單 achievements.json 的 defs，每筆帶 judge（判定器＋參數），見下方 order、judge 的說明
 // - 里程碑門檻：數字陣列；最後一級「全制霸」由程式依實際總數自動加上
-// - 地點類（極點、離島、景點、保護區）：每筆一個徽章，判定方式三選一
-//     points + radius   座標（[緯度, 經度]，可多個，任一處符合即可）與半徑（公尺）內有照片
-//     town / village    照片落在這些鄉鎮或村里代碼內（匯入時 ST_Intersects 判定）
+// - 地點類（極點、離島、景點、保護區）：每筆一個徽章，判定方式三選一（匯出成 judge）
+//     points + radius   座標（[緯度, 經度]，可多個，任一處符合即可）與半徑（公尺）內有照片（judge radius）
+//     town / village    照片落在這些鄉鎮或村里代碼內（匯入時 ST_Intersects 判定；judge units，鄉鎮展開成村里代碼）
 //                       numbered：只算有編號的村里（排除代碼含 S、I、P 的無人小島或海域）
 //                       exclude：排除這些村里代碼
-//     area              照片落在 protected_areas 表的這些範圍內（bash sql/import_areas.sh 匯入）
+//     area              照片落在 protected_areas 表的這些範圍內（bash sql/import_areas.sh 匯入；judge area）
+//     也可以直接寫 judge（例：四極全制霸 allOf）
 //   id 一經使用就不要改（之後若要記錄達成狀態會用到）
 // - 等級 tier：bronze 銅、silver 銀、gold 金、platinum 白金、legend 傳奇
 // - 座標來源：Wikidata（P625）與 OpenStreetMap，2026-11 查證
@@ -28,22 +30,35 @@ return [
     ],
 
     // ------------------------------------------------------------------
-    // 旅行
+    // 成就的排列順序（成就頁、報表、明細都照這個順序）
+    //   milestone:層級  里程碑（milestone_units＋milestones 展開）
+    //   peaks／rail     百岳、鐵道集點卡（清單在 peaks.php、rail_lines.php；圖示在 cards）
+    //   places          地點類（下方 poles、islands、landmarks、bspots、國家公園與保護區，依序）
+    //   festivals       節慶與民俗活動
+    //   其他            fixed 裡的 id
     // ------------------------------------------------------------------
-    'travel' => [
-        'road_trip_counties' => 3,      // 單日跨幾個縣市
-        'multi_town_towns' => 5,        // 單日走過幾個鄉鎮
-        'annual_villages' => 100,       // 單年新解鎖幾個村里
-        'regular_photos' => 1000,       // 同一村里累積幾張
-    ],
+    'order' => ['first', 'milestone:county', 'milestone:town', 'milestone:village', 'conquer', 'six_visit', 'six_conquer',
+                'peaks', 'rail', 'places', 'festivals', 'road_trip', 'multi_town', 'annual', 'regular'],
 
     // ------------------------------------------------------------------
-    // 文案：程式固定產生的成就（里程碑、制霸、四極全制霸、旅行）與集點卡的名稱、說明、圖示、等級
-    // 畫面、分享報表、手搓迷霧後端都讀這裡，改文案只改這裡（移植說明 §7-1 第一階段）
+    // 文案與判定：程式固定產生的成就（里程碑、制霸、旅行）與集點卡的名稱、說明、圖示、等級、判定標準
+    // 畫面、分享報表、手搓迷霧後端都讀這裡，改文案或門檻只改這裡（移植說明 §7-1）
     // 文字裡的 {代號} 由程式填入；數字會加千分位
     //   {target} 門檻（達成要幾個）  {count} 達成天數  {max} 最多的數量  {date} 日期  {year} 年份  {place} 地名
+    //
+    // judge（判定標準）：type＝判定器名稱，其餘是參數；每種判定器在護照 js/core/judges.js、手搓迷霧 explore_stats.php 各寫一次
+    //   count     unit 層級（county／town／village）解鎖數達 target；里程碑用 levels（[[門檻, 等級]]），另加全制霸一級
+    //   conquer   縣市內所有鄉鎮都解鎖；codes＝只看這些縣市（省略＝全部）；cells＝輸出集點卡
+    //   visit     codes 這些 unit 都有足跡
+    //   dayMax    單日走過的 unit 數達 target（以當地日期切日，只計時間正常的紀錄）
+    //   yearMax   單一年度新解鎖的 unit 數達 target
+    //   unitMax   同一個 unit 累積的紀錄數達 target；modes＝只在這些計算模式出現
+    //   allOf     ids 這些成就全部達成（要排在它們後面）
+    //   stations  集點卡每格一個座標點（peaks.php、rail_lines.php）
+    //   地點類與節慶的判定器由欄位決定，見各區段說明（radius、units、area、festYears、festPlaces）
+    // detail：成就明細的欄位與說明，對應下方 details 的代號
     // ------------------------------------------------------------------
-    // 里程碑三層：每個門檻一個（target＝門檻），最後加一個「全制霸」（target＝實際總數，等級固定傳奇）
+    // 里程碑三層：每個門檻一個（target＝門檻，門檻在 milestones），最後加一個「全制霸」（target＝實際總數，等級固定傳奇）
     'milestone_units' => [
         'county' => ['section' => '縣市', 'icon' => 'compass', 'name' => '縣市 {target}', 'desc' => '踏足 {target} 個縣市',
                      'all_name' => '全台足跡', 'all_desc' => '踏足全部 {target} 個縣市'],
@@ -52,43 +67,69 @@ return [
         'village' => ['section' => '村里', 'icon' => 'home', 'name' => '村里 {target}', 'desc' => '解鎖 {target} 個村里',
                       'all_name' => '村里全制霸', 'all_desc' => '解鎖全部 {target} 個村里'],
     ],
-    // 固定成就：id 一經使用就不要改；note＝明細的補充說明（沒有資料時不顯示）
+    // 固定成就：id 一經使用就不要改；note＝成就卡的補充說明（沒有資料時不顯示）
     'fixed' => [
         ['id' => 'first', 'group' => 'milestone', 'section' => '縣市', 'name' => '初次踏足', 'desc' => '第一筆落在台灣鄉鎮內的足跡',
-         'icon' => 'pin', 'tier' => 'bronze'],
+         'icon' => 'pin', 'tier' => 'bronze', 'judge' => ['type' => 'count', 'unit' => 'town', 'target' => 1]],
         ['id' => 'conquer', 'group' => 'conquer', 'name' => '縣市制霸', 'desc' => '縣市內所有鄉鎮市區都解鎖（集點卡）',
-         'icon' => 'crown', 'tier' => 'gold'],
-        ['id' => 'six_visit', 'group' => 'conquer', 'name' => '六都踏足', 'desc' => '六個直轄市都留下足跡', 'icon' => 'city', 'tier' => 'silver'],
-        ['id' => 'six_conquer', 'group' => 'conquer', 'name' => '六都制霸', 'desc' => '六都所有區都解鎖', 'icon' => 'city', 'tier' => 'legend'],
-        ['id' => 'pole_all', 'group' => 'pole', 'name' => '四極全制霸', 'desc' => '本島東西南北四個極點都去過', 'icon' => 'star', 'tier' => 'legend'],
+         'icon' => 'crown', 'tier' => 'gold', 'judge' => ['type' => 'conquer', 'cells' => true]],
+        ['id' => 'six_visit', 'group' => 'conquer', 'name' => '六都踏足', 'desc' => '六個直轄市都留下足跡', 'icon' => 'city', 'tier' => 'silver',
+         'judge' => ['type' => 'visit', 'unit' => 'county', 'codes' => ['63000', '64000', '65000', '66000', '67000', '68000']]],
+        ['id' => 'six_conquer', 'group' => 'conquer', 'name' => '六都制霸', 'desc' => '六都所有區都解鎖', 'icon' => 'city', 'tier' => 'legend',
+         'judge' => ['type' => 'conquer', 'codes' => ['63000', '64000', '65000', '66000', '67000', '68000']]],
         ['id' => 'road_trip', 'group' => 'travel', 'name' => '公路旅行', 'desc' => '單日跨 {target} 個縣市', 'icon' => 'car', 'tier' => 'silver',
-         'note' => '共 {count} 天達成；最多：{date} 單日 {max} 個縣市'],
+         'note' => '共 {count} 天達成；最多：{date} 單日 {max} 個縣市', 'detail' => 'trip_county',
+         'judge' => ['type' => 'dayMax', 'unit' => 'county', 'target' => 3]],
         ['id' => 'multi_town', 'group' => 'travel', 'name' => '一日多鄉', 'desc' => '單日走過 {target} 個鄉鎮市區', 'icon' => 'car', 'tier' => 'bronze',
-         'note' => '共 {count} 天達成；最多：{date} 單日 {max} 個鄉鎮'],
+         'note' => '共 {count} 天達成；最多：{date} 單日 {max} 個鄉鎮', 'detail' => 'trip_town',
+         'judge' => ['type' => 'dayMax', 'unit' => 'town', 'target' => 5]],
         ['id' => 'annual', 'group' => 'travel', 'name' => '年度探險家', 'desc' => '單一年度新解鎖 {target} 個村里', 'icon' => 'calendar', 'tier' => 'gold',
-         'note' => '最多：{year} 年新解鎖 {max} 個村里'],
+         'note' => '最多：{year} 年新解鎖 {max} 個村里', 'detail' => 'annual',
+         'judge' => ['type' => 'yearMax', 'unit' => 'village', 'target' => 100]],
         ['id' => 'regular', 'group' => 'travel', 'name' => '老地方', 'desc' => '同一個村里累積 {target} 張照片', 'icon' => 'heart', 'tier' => 'silver',
-         'note' => '最多：{place} {max} 張'],
+         'note' => '最多：{place} {max} 張', 'detail' => 'regular',
+         'judge' => ['type' => 'unitMax', 'unit' => 'village', 'target' => 1000, 'modes' => ['photo']]],
     ],
-    // 集點卡的圖示與路線制霸：百岳、鐵道的名稱與說明在 peaks.php、rail_lines.php
+    // 集點卡的圖示、明細與路線制霸：百岳、鐵道的名稱與說明在 peaks.php、rail_lines.php
     'cards' => [
-        'peak' => ['icon' => 'mountain'],
-        'rail' => ['icon' => 'train'],
+        'peak' => ['icon' => 'mountain', 'detail' => 'peak'],
+        'rail' => ['icon' => 'train', 'detail' => 'rail'],
         'rail_part' => ['section' => '路線制霸', 'icon' => 'flag', 'desc' => '{target} 站全部到過'],
+    ],
+    // 成就明細：columns＝表格欄位；note＝表格下方的說明
+    //   代號另有：{done} 已達成數、{total} 總數、{days} 天數、{bad} 時間不明筆數、{from}／{to} 時段
+    //   verb＝集點卡「尚未…」的動詞；note_bad＝有時間不明的紀錄時接在 note 後面
+    'details' => [
+        'trip_county' => ['columns' => ['日期', '縣市數', '經過的縣市（依造訪順序）'],
+                          'note' => '共 {count} 天；以當地日期切日，只計時間正常的紀錄；點一列可展開走過的鄉鎮'],
+        'trip_town' => ['columns' => ['日期', '鄉鎮數', '縣市'],
+                        'note' => '共 {count} 天；以當地日期切日，只計時間正常的紀錄；點一列可展開走過的鄉鎮'],
+        'annual' => ['columns' => ['年份', '新解鎖村里', ''], 'note' => '門檻：單一年度新解鎖 {target} 個村里；點一列可展開該年解鎖的村里'],
+        'regular' => ['columns' => ['村里', '照片數', '首次'], 'note' => '照片最多的前 20 個村里；門檻 {target} 張'],
+        'peak' => ['columns' => ['山名', '首次登頂'], 'verb' => '登頂',
+                   'note' => '已登頂 {done} / {total} 座；地圖紅點為已登頂、灰點為未登頂；未登頂的山可以手動加入'],
+        'rail' => ['columns' => ['車站', '首次到站'], 'verb' => '到站',
+                   'note' => '已到站 {done} / {total} 站；地圖紅點為已到站、灰點為未到站；未到的車站可以手動加入'],
+        'fest_years' => ['columns' => ['年份', '時間'], 'note' => '已去過 {count} 年；判定：活動期間 {from}–{to} 在範圍內有足跡'],
+        'fest_places' => ['columns' => ['地點', '首次造訪'],
+                          'note' => '已造訪 {done} / {total} 間；地圖紅點為已造訪、灰點為未造訪；未造訪的可以手動加入'],
+        'place' => ['columns' => ['日期', '時間'], 'note' => '共造訪 {days} 天', 'note_bad' => '；另有 {bad} 筆紀錄時間不明'],
     ],
 
     // ------------------------------------------------------------------
-    // 極點：本島四極（四極全制霸只看這四個）＋特殊地理點
+    // 極點：本島四極＋四極全制霸（judge allOf：四個都去過）＋特殊地理點
     // ------------------------------------------------------------------
     'poles' => [
         ['id' => 'pole_n', 'name' => '極北・富貴角', 'desc' => '新北市石門區富貴角燈塔', 'section' => '本島四極', 'tier' => 'silver',
-         'icon' => 'lighthouse', 'points' => [[25.2977, 121.5361]], 'radius' => 2000, 'four' => true],
+         'icon' => 'lighthouse', 'points' => [[25.2977, 121.5361]], 'radius' => 2000],
         ['id' => 'pole_s', 'name' => '極南・鵝鑾鼻', 'desc' => '屏東縣恆春鎮鵝鑾鼻燈塔', 'section' => '本島四極', 'tier' => 'silver',
-         'icon' => 'lighthouse', 'points' => [[21.9020, 120.8527]], 'radius' => 2000, 'four' => true],
+         'icon' => 'lighthouse', 'points' => [[21.9020, 120.8527]], 'radius' => 2000],
         ['id' => 'pole_e', 'name' => '極東・三貂角', 'desc' => '新北市貢寮區三貂角燈塔', 'section' => '本島四極', 'tier' => 'silver',
-         'icon' => 'lighthouse', 'points' => [[25.0067, 121.9994]], 'radius' => 2000, 'four' => true],
+         'icon' => 'lighthouse', 'points' => [[25.0067, 121.9994]], 'radius' => 2000],
         ['id' => 'pole_w', 'name' => '極西・國聖港', 'desc' => '臺南市七股區國聖港燈塔', 'section' => '本島四極', 'tier' => 'silver',
-         'icon' => 'lighthouse', 'points' => [[23.1003, 120.0356]], 'radius' => 2000, 'four' => true],
+         'icon' => 'lighthouse', 'points' => [[23.1003, 120.0356]], 'radius' => 2000],
+        ['id' => 'pole_all', 'name' => '四極全制霸', 'desc' => '本島東西南北四個極點都去過', 'section' => '本島四極', 'tier' => 'legend',
+         'icon' => 'star', 'judge' => ['type' => 'allOf', 'ids' => ['pole_n', 'pole_s', 'pole_e', 'pole_w']]],
 
         ['id' => 'peak_yushan', 'name' => '玉山主峰', 'desc' => '玉山主峰（台灣最高峰 3,952 m）', 'section' => '特殊地理點', 'tier' => 'legend',
          'icon' => 'mountain', 'points' => [[23.4700, 120.9573]], 'radius' => 500],
@@ -313,7 +354,7 @@ return [
 
     // ------------------------------------------------------------------
     // 節慶與民俗活動：集章卡（成就頁上至少蓋到一個章才出現）
-    //   kind             years：每年一個章（活動期間）；places：每個地點一個章（不限時間）
+    //   kind             years：每年一個章（活動期間；judge festYears）；places：每個地點一個章（不限時間；judge festPlaces）
     //   scene            成就頁與分享圖片的像素場景（js/scenes.js 的 SCENES；新的卡片要另外畫一張）
     //   戳章上的字：years 上方是 stamp_top（可省略）、中間是年份；places 上方是地區、中間是簡稱；手動加入的下方加「✋ 手動」
     //   summary          成就卡上的摘要；{count} 蓋到的章數、{total} 地點數（省略時 years 用「已去過 {count} 年」、places 用「已蓋 {count} / {total} 個章」）

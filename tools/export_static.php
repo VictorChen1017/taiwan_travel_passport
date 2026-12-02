@@ -269,12 +269,18 @@ if ($want('achievements')) {
         $ids[$p['id']] = true;
         $out = ['id' => $p['id'], 'group' => $p['group'], 'name' => $p['name'], 'section' => $p['section'] ?? null,
                 'tier' => $p['tier'] ?? 'bronze', 'icon' => $p['icon'] ?? $defaultIcon[$p['group']]];
+        // 設定檔直接寫了 judge 的（四極全制霸 allOf）：照用，沒有明細
+        if (isset($p['judge'])) {
+            foreach ($p['judge']['ids'] ?? [] as $ref) if (!isset($ids[$ref])) warn("{$p['id']}：{$ref} 要排在它前面");
+            $places[] = $out + ['desc' => $p['desc'], 'judge' => $p['judge']];
+            continue;
+        }
+        $out['detail'] = 'place';
         $extra = $p['desc'] ?? null;
         if (isset($p['points'])) {
-            $out['points'] = $p['points'];
-            $out['radius'] = $p['radius'];
+            $out['judge'] = ['type' => 'radius', 'points' => $p['points'], 'radius' => $p['radius']];
         } elseif (isset($p['area'])) {
-            $out['areas'] = $p['area'];
+            $out['judge'] = ['type' => 'area', 'areas' => $p['area']];
         } else {
             // town／village → 村里代碼清單（numbered：只算有編號的村里；exclude：排除）
             $codes = $p['village'] ?? [];
@@ -288,7 +294,7 @@ if ($want('achievements')) {
             }
             foreach ($codes as $c) if (!isset($allVills[$c])) warn("{$p['id']}：找不到村里 $c");
             if (!$codes) warn("{$p['id']}：沒有任何村里");
-            $out['villages'] = array_values(array_unique($codes));
+            $out['judge'] = ['type' => 'units', 'villages' => array_values(array_unique($codes))];
         }
         // 判定條件文字（名稱已在標題，不重複）
         if ($p['group'] === 'island') {
@@ -299,12 +305,12 @@ if ($want('achievements')) {
         } else {
             $out['desc'] = ($extra ?? $p['name']) . " {$dist($p['radius'])}內有足跡";
         }
-        if (!empty($p['four'])) $out['four'] = true;
         // 代表點（手動紀錄用）：以範圍判定的地點取最大一塊面的 ST_PointOnSurface（保證在面內）
-        if (isset($out['villages']) || isset($out['areas'])) {
-            $src = isset($out['villages'])
-                ? 'SELECT geom FROM villages WHERE villcode IN (' . implode(',', array_map([$pg, 'quote'], $out['villages'])) . ')'
-                : 'SELECT geom FROM protected_areas WHERE code IN (' . implode(',', array_map([$pg, 'quote'], $out['areas'])) . ')';
+        $j = $out['judge'];
+        if (isset($j['villages']) || isset($j['areas'])) {
+            $src = isset($j['villages'])
+                ? 'SELECT geom FROM villages WHERE villcode IN (' . implode(',', array_map([$pg, 'quote'], $j['villages'])) . ')'
+                : 'SELECT geom FROM protected_areas WHERE code IN (' . implode(',', array_map([$pg, 'quote'], $j['areas'])) . ')';
             $rep = $pg->query("SELECT ST_Y(p) AS lat, ST_X(p) AS lng FROM (
                 SELECT ST_PointOnSurface(d.geom) AS p FROM (SELECT (ST_Dump(geom)).geom FROM ($src) s) d
                 ORDER BY ST_Area(d.geom) DESC LIMIT 1) r")->fetch();
@@ -322,14 +328,15 @@ if ($want('achievements')) {
         if (isset($ids[$f['id']])) warn("成就 id 重複：{$f['id']}");
         $ids[$f['id']] = true;
         $kind = $f['kind'] ?? 'years';
-        $out = ['id' => $f['id'], 'kind' => $kind, 'group' => 'festival', 'name' => $f['name'], 'desc' => $f['desc'],
-                'tier' => $f['tier'] ?? 'gold', 'icon' => $f['icon'] ?? 'star',
-                'scene' => $f['scene'] ?? 'xmas', 'radius' => (float)$f['radius'],
-                'summary' => $f['summary'] ?? ($kind === 'places' ? '已蓋 {count} / {total} 個章' : '已去過 {count} 年')];
+        $out = ['id' => $f['id'], 'group' => 'festival', 'name' => $f['name'], 'desc' => $f['desc'],
+                'tier' => $f['tier'] ?? 'gold', 'icon' => $f['icon'] ?? 'star', 'scene' => $f['scene'] ?? 'xmas',
+                'summary' => $f['summary'] ?? ($kind === 'places' ? '已蓋 {count} / {total} 個章' : '已去過 {count} 年'),
+                'detail' => $kind === 'places' ? 'fest_places' : 'fest_years'];
         if ($kind === 'places') {
             $codes = array_column($f['places'], 0);
             if (count($codes) !== count(array_unique($codes))) warn("{$f['id']}：地點代號重複");
-            $out['places'] = array_map(fn($p) => ['code' => $p[0], 'name' => $p[1], 'region' => $p[2], 'short' => $p[3], 'lat' => $p[4], 'lng' => $p[5]], $f['places']);
+            $out['judge'] = ['type' => 'festPlaces', 'radius' => (float)$f['radius'],
+                             'places' => array_map(fn($p) => ['code' => $p[0], 'name' => $p[1], 'region' => $p[2], 'short' => $p[3], 'lat' => $p[4], 'lng' => $p[5]], $f['places'])];
         } else {
             [$d0, $d1] = $f['default'];
             $last = max(array_keys($f['seasons']) ?: [$f['first']]);
@@ -337,40 +344,66 @@ if ($want('achievements')) {
             for ($y = $f['first']; $y <= $last; $y++) {
                 $seasons[] = [$y, ...($f['seasons'][$y] ?? ["$y-$d0", ($y + 1) . "-$d1"])];
             }
-            $out += ['stamp_top' => $f['stamp_top'] ?? '', 'points' => $f['points'], 'hours' => $f['hours'], 'default' => $f['default'], 'seasons' => $seasons];
+            $out['stamp_top'] = $f['stamp_top'] ?? '';
+            $out['judge'] = ['type' => 'festYears', 'points' => $f['points'], 'radius' => (float)$f['radius'], 'hours' => $f['hours'],
+                             'default' => $f['default'], 'seasons' => $seasons];
         }
         $festivals[] = $out;
     }
     echo '  festival ' . count($festivals) . "
 ";
 
+    // 單一定義清單：依 order 排列；一筆定義產生一個成就，里程碑（levels）與集點卡（stations）展開成多個
+    $fixed = array_column($cfg['fixed'], null, 'id');
+    $defs = [];
+    $used = [];
+    foreach ($cfg['order'] as $key) {
+        if (str_starts_with($key, 'milestone:')) {
+            $unit = substr($key, 10);
+            $defs[] = ['group' => 'milestone'] + $cfg['milestone_units'][$unit]
+                    + ['judge' => ['type' => 'count', 'unit' => $unit, 'levels' => $cfg['milestones'][$unit]]];
+        } elseif ($key === 'peaks') {
+            $defs[] = ['group' => 'peak'] + $cfg['cards']['peak'] + ['judge' => ['type' => 'stations', 'src' => 'peaks']];
+        } elseif ($key === 'rail') {
+            $defs[] = $cfg['cards']['rail'] + ['part' => $cfg['cards']['rail_part'], 'judge' => ['type' => 'stations', 'src' => 'rail']];
+        } elseif ($key === 'places') {
+            array_push($defs, ...$places);
+        } elseif ($key === 'festivals') {
+            array_push($defs, ...$festivals);
+        } elseif (isset($fixed[$key])) {
+            $defs[] = $fixed[$key];
+            $used[$key] = true;
+        } else {
+            warn("order：不認得 $key");
+        }
+    }
+    foreach ($fixed as $id => $f) if (!isset($used[$id])) warn("fixed 的 $id 沒有排進 order");
+    foreach ($defs as $d) if (isset($d['detail']) && !isset($cfg['details'][$d['detail']])) warn("details 沒有 {$d['detail']}");
+    echo '  定義 ' . count($defs) . " 筆\n";
+
     write_json('achievements.json', [
         '_format' => [
-            'milestones' => '各層門檻 [數量, 等級]；全制霸一級由前端依實際總數加上',
-            'travel' => '旅行成就門檻；regular_photos 只在照片模式使用',
-            'milestone_units' => '里程碑三層（county／town／village）的分區、圖示、名稱與說明模板；all_name／all_desc＝全制霸一級',
-            'fixed' => '程式固定產生的成就（里程碑首筆、制霸、四極全制霸、旅行）的文案；{target} 門檻、{count} 天數、{max} 最多、{date} 日期、{year} 年份、{place} 地名，數字加千分位',
-            'cards' => '集點卡的圖示；rail_part＝鐵道路線制霸的分區、圖示、說明模板',
-            'places' => '地點類成就，判定三選一：points+radius（公尺）／villages（村里代碼）／areas（areas.topo.json 的 id）；four＝本島四極；rep＝以範圍判定者的代表點 [緯度, 經度]（手動紀錄用，ST_PointOnSurface）',
-            'festivals' => '節慶與民俗活動（集章卡）：kind years＝points+radius 內、hours [起, 迄] 點之間、seasons [[年份, 開城日, 閉城日（含）]] 期間有足跡，每年一個章（seasons 之後的年份用 default [月-日, 隔年月-日]）；kind places＝places 每個地點 radius 內有足跡一個章；scene＝像素場景；summary＝成就卡摘要模板（{count} 章數、{total} 地點數）',
+            'defs' => '成就定義（依顯示順序）：id、group、section、name、desc、icon、tier、note、summary、detail（details 的代號）＋judge（判定標準：type＋參數）；'
+                . 'name、desc、note、summary 的 {代號} 由前端填入。judge.type：count（unit 解鎖數；levels＝里程碑門檻 [數量, 等級]，另加全制霸一級）、conquer（縣市內鄉鎮全解鎖；codes、cells）、'
+                . 'visit（codes 都有足跡）、dayMax（單日 unit 數）、yearMax（單年新解鎖 unit 數）、unitMax（同一 unit 紀錄數；modes）、allOf（ids 全部達成）、'
+                . 'stations（集點卡；src peaks／rail，清單在 peaks.json、rail.json）、radius（points [[緯度, 經度]] 任一處 radius 公尺內）、units（villages 村里代碼）、'
+                . 'area（areas＝areas.topo.json 的 id）、festYears（points+radius 內、hours [起, 迄] 點之間、seasons [[年份, 開城日, 閉城日（含）]] 期間，每年一個章；之後的年份用 default [月-日, 隔年月-日]）、'
+                . 'festPlaces（places 每個地點 radius 內一個章）。rep＝以範圍判定者的代表點 [緯度, 經度]（手動紀錄用，ST_PointOnSurface）；scene＝像素場景',
+            'details' => '成就明細的表格欄位（columns）、說明（note、note_bad）與集點卡動詞（verb）',
         ],
-        'milestones' => $cfg['milestones'],
-        'travel' => $cfg['travel'],
-        'milestone_units' => $cfg['milestone_units'],
-        'fixed' => $cfg['fixed'],
-        'cards' => $cfg['cards'],
-        'places' => $places,
-        'festivals' => $festivals,
+        'details' => $cfg['details'],
+        'defs' => $defs,
     ]);
 
     // 明細小地圖的範圍外框（以村里或保護區判定的地點）：合併後依大小簡化（約 1/800 寬度），同原專案
     // 只給畫圖用，判定仍用 villages.topo.json／areas.topo.json
     $shapes = [];
     foreach ($places as $p) {
-        if (isset($p['villages'])) {
-            $src = 'SELECT geom FROM villages WHERE villcode IN (' . implode(',', array_map([$pg, 'quote'], $p['villages'])) . ')';
-        } elseif (isset($p['areas'])) {
-            $src = 'SELECT geom FROM protected_areas WHERE code IN (' . implode(',', array_map([$pg, 'quote'], $p['areas'])) . ')';
+        $j = $p['judge'];
+        if (isset($j['villages'])) {
+            $src = 'SELECT geom FROM villages WHERE villcode IN (' . implode(',', array_map([$pg, 'quote'], $j['villages'])) . ')';
+        } elseif (isset($j['areas'])) {
+            $src = 'SELECT geom FROM protected_areas WHERE code IN (' . implode(',', array_map([$pg, 'quote'], $j['areas'])) . ')';
         } else continue;
         // 村里界線彼此有細縫，聯集後會留下細長的內洞；以村里判定的是島嶼，沒有真正的內洞，只留各塊的外環
         $union = isset($p['villages'])
@@ -578,10 +611,12 @@ if ($want('suggest')) {
     $pts = [];   // [目標, 緯度, 經度]
     foreach ($peaks['lists'] as $l) foreach ($l['peaks'] as $p) $pts[] = [['peak', $l['id'], $p[0]], $p[2], $p[3]];
     foreach ($rail['stations'] as $i => $s) foreach ($s['pts'] as $p) $pts[] = [['st', $i], $p[0], $p[1]];
-    foreach ($ach['places'] as $p) foreach ($p['points'] ?? [] as $q) $pts[] = [['place', $p['id']], $q[0], $q[1]];
-    foreach ($ach['festivals'] as $f) {
-        if ($f['kind'] === 'places') foreach ($f['places'] as $q) $pts[] = [['fest', $f['id'], $q['code']], $q['lat'], $q['lng']];
-        else foreach ($f['points'] as $q) $pts[] = [['fest', $f['id']], $q[0], $q[1]];
+    $placeDefs = array_filter($ach['defs'], fn($d) => in_array($d['judge']['type'], ['radius', 'units', 'area'], true));
+    foreach ($placeDefs as $p) foreach ($p['judge']['points'] ?? [] as $q) $pts[] = [['place', $p['id']], $q[0], $q[1]];
+    foreach ($ach['defs'] as $f) {
+        $j = $f['judge'];
+        if ($j['type'] === 'festPlaces') foreach ($j['places'] as $q) $pts[] = [['fest', $f['id'], $q['code']], $q['lat'], $q['lng']];
+        elseif ($j['type'] === 'festYears') foreach ($j['points'] as $q) $pts[] = [['fest', $f['id']], $q[0], $q[1]];
     }
     $targets = [];
     $seen = [];
@@ -600,10 +635,10 @@ if ($want('suggest')) {
         }
     }
     // 以村里判定的地點：村里代碼前 8 碼；以範圍判定的（國家公園、保護區）：和範圍重疊 ≥ 0.05 km² 的鄉鎮
-    foreach ($ach['places'] as $p) {
-        foreach ($p['villages'] ?? [] as $v) $addT(substr($v, 0, 8), ['place', $p['id']]);
-        if (isset($p['areas'])) {
-            $in = implode(',', array_map([$pg, 'quote'], $p['areas']));
+    foreach ($placeDefs as $p) {
+        foreach ($p['judge']['villages'] ?? [] as $v) $addT(substr($v, 0, 8), ['place', $p['id']]);
+        if (isset($p['judge']['areas'])) {
+            $in = implode(',', array_map([$pg, 'quote'], $p['judge']['areas']));
             foreach ($pg->query("SELECT DISTINCT t.towncode FROM towns t JOIN protected_areas a ON a.code IN ($in) AND a.geom && t.geom
                                  WHERE ST_Area(ST_Intersection(a.geom, t.geom)::geography) >= 5e4") as $r) {
                 $addT($r['towncode'], ['area', $p['id']]);

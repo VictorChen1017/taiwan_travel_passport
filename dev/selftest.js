@@ -70,7 +70,9 @@ async function run() {
     await check('計算', '讀取測試照片', async () => {
         const p = await fetch('../test/legacy/photos.json').then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}（沒有 test/legacy？）`); return r.json(); });
         photos = { lat: Float64Array.from(p.lat), lng: Float64Array.from(p.lng), time: Float64Array.from(p.time, t => t === null ? NaN : t) };
-        achDefs = await fetch(DATA + 'achievements.json').then(r => r.json());
+        const a = await fetch(DATA + 'achievements.json').then(r => r.json());
+        // 成就定義（defs）依種類分開：地點類、節慶；判定參數在 judge
+        achDefs = { places: a.defs.filter(d => ['radius', 'units', 'area'].includes(d.judge.type)), festivals: a.defs.filter(d => d.group === 'festival') };
         return res(photos.lat.length > 0, `${photos.lat.length.toLocaleString()} 張`);
     });
     await check('計算', '照片模式：縣市、鄉鎮、村里解鎖數', async () => {
@@ -138,12 +140,12 @@ async function run() {
     });
     await check('手動紀錄', '迷霧地圖補點（kind 5）只解鎖該村里，不觸發地點成就', async () => {
         // 找一個以村里判定、照片沒去過的地點成就，補點補在它的第一個村里；座標故意放在一個沒去過、以半徑判定的地點上
-        const pv = achDefs.places.find(p => p.villages && !ach(base, p.id)?.done && !villSet(base).has(p.villages[0]));
-        const pr = achDefs.places.find(p => p.points && !ach(base, p.id)?.done);
+        const pv = achDefs.places.find(p => p.judge.villages && !ach(base, p.id)?.done && !villSet(base).has(p.judge.villages[0]));
+        const pr = achDefs.places.find(p => p.judge.points && !ach(base, p.id)?.done);
         if (!pv || !pr) return res(false, '找不到測試用的地點成就');
-        const code = pv.villages[0];
+        const code = pv.judge.villages[0];
         const m = manual.emptyManual();
-        m.items.push(manual.newItem({ target: manual.VILL_TARGET + code, label: code, lat: pr.points[0][0], lng: pr.points[0][1], area: false }, '2024-03-05'));
+        m.items.push(manual.newItem({ target: manual.VILL_TARGET + code, label: code, lat: pr.judge.points[0][0], lng: pr.judge.points[0][1], area: false }, '2024-03-05'));
         manual.refresh(m);
         const s = await fog.compute(records(photos, m), 'visit');
         const v = s.villages.find(x => x.code === code);
@@ -159,7 +161,7 @@ async function run() {
     const at = (ymdhm, dLat = 0) => {
         const [d, h] = ymdhm.split(' ');
         const [y, mo, da] = d.split('-').map(Number), [hh, mm] = h.split(':').map(Number);
-        return [fest.points[0][0] + dLat, fest.points[0][1], Date.UTC(y, mo - 1, da, hh, mm) / 1000];
+        return [fest.judge.points[0][0] + dLat, fest.judge.points[0][1], Date.UTC(y, mo - 1, da, hh, mm) / 1000];
     };
     const synth = list => ({ lat: Float64Array.from(list, x => x[0]), lng: Float64Array.from(list, x => x[1]), time: Float64Array.from(list, x => x[2]) });
     await check('節慶活動', '年份判定：期間、時段、範圍；沒去過就不列出', async () => {
@@ -180,7 +182,7 @@ async function run() {
     });
     await check('節慶活動', '手動加入某一年（kind 4，不解鎖村里）、明細可選未蓋章的年份', async () => {
         const m = manual.emptyManual();
-        m.items.push(manual.newItem({ target: fest.id, label: fest.name, lat: fest.points[0][0], lng: fest.points[0][1], area: true }, '2016-11-19'));
+        m.items.push(manual.newItem({ target: fest.id, label: fest.name, lat: fest.judge.points[0][0], lng: fest.judge.points[0][1], area: true }, '2016-11-19'));
         manual.refresh(m);
         const s = await fog.compute(records(synth([at('2019-12-01 19:30')]), m), 'visit');
         const a = ach(s, 'fest_xmas_ntpc');
@@ -229,7 +231,7 @@ async function run() {
 
     // ---------- 民俗活動（月老巡禮：地點型集章） ----------
     const yl = achDefs.festivals?.find(f => f.id === 'fest_yuelao');
-    const ylAt = (code, t = Date.UTC(2024, 7, 10, 10) / 1000, dLat = 0) => { const p = yl.places.find(x => x.code === code); return [p.lat + dLat, p.lng, t]; };
+    const ylAt = (code, t = Date.UTC(2024, 7, 10, 10) / 1000, dLat = 0) => { const p = yl.judge.places.find(x => x.code === code); return [p.lat + dLat, p.lng, t]; };
     await check('民俗活動', '月老巡禮：每間一個章、半徑 50 公尺（台南兩間不重疊）；沒去過不列出', async () => {
         if (!yl) return res(false, 'achievements.json 沒有 fest_yuelao（要重新匯出成就）');
         const none = await fog.compute(synth([ylAt('tianhou', undefined, 0.001)]), 'visit');   // 約 110 公尺外
@@ -241,7 +243,7 @@ async function run() {
             `沒去過 ${ach(none, 'fest_yuelao') ? '仍列出' : '不列出'}；章 ${codes}（應為 tianhou,xiahai，不含武廟）；${a?.summary}`);
     });
     await check('民俗活動', '月老巡禮：手動加入（kind 3）、明細列出 13 間、地圖 13 點', async () => {
-        const p = yl.places.find(x => x.code === 'chongqing');
+        const p = yl.judge.places.find(x => x.code === 'chongqing');
         const m = manual.emptyManual();
         m.items.push(manual.newItem({ target: `fest_yuelao#chongqing`, label: p.name, lat: p.lat, lng: p.lng, area: false }, '2024-08-10'));
         manual.refresh(m);
