@@ -13,11 +13,11 @@
 //
 // 繪製分兩次：先「量」（dry，只算高度），再依總高度建立畫布真正畫出來
 
-import { GROUP_LABEL, POINT_STAMPS } from './explore.js';
+import { GROUP_LABEL, POINT_STAMPS } from './consts.js';
 import { paintScene, sceneSize, sceneEmoji, stampTilt, XMAS_FRAMES, XMAS_FRAME_MS } from './scenes.js';
 import { encodeGif } from './gif.js';
 import { canShareFile } from './device.js';
-import { GROUP_COLOR, ICONS, shapeOf, badgeColors, yearColor, EARLY_YEAR, YEAR_COLOR_FROM, YEAR_COLOR_TO, UNKNOWN_YEAR_COLOR, YEARLY_BAR_COLOR, CONQUER_LEVELS, conquerColor } from './shared.js';
+import { BRAND, GROUP_COLOR, ICONS, shapeOf, badgeColors, yearColor, EARLY_YEAR, YEAR_COLOR_FROM, YEAR_COLOR_TO, UNKNOWN_YEAR_COLOR, YEARLY_BAR_COLOR, CONQUER_LEVELS, conquerColor } from './shared.js';
 
 const W = 1080, PAD = 44, CW = W - PAD * 2;   // 圖寬、外邊距、內容寬
 const CARD_PAD = 26;
@@ -231,7 +231,7 @@ function paint(g, o, env) {
     let y = PAD;
 
     // ---------- 標題 ----------
-    g.text('🛂 台灣旅遊護照', PAD, y, { size: 26, weight: 'bold', color: C.accent });
+    g.text(`${BRAND.icon} ${BRAND.name}`, PAD, y, { size: 26, weight: 'bold', color: C.accent });
     g.text(MODE_LABEL[stats.mode] || '', W - PAD, y + 6, { size: 17, color: C.muted, align: 'right' });
     y += 44;
     const nick = (o.nickname || '').trim();
@@ -265,7 +265,7 @@ function paint(g, o, env) {
     g.rect(PAD, y, CW, 1, { fill: C.border });
     y += 18;
     g.text('🔒 本機運算：你的照片與位置完全掌握在你手中', PAD, y, { size: 16, color: C.muted });
-    g.text('台灣旅遊護照', W - PAD, y, { size: 16, weight: 'bold', color: C.faint, align: 'right' });
+    g.text(BRAND.name, W - PAD, y, { size: 16, weight: 'bold', color: C.faint, align: 'right' });
     y += 24 + PAD - 8;
     return Math.ceil(y);
 }
@@ -1032,7 +1032,7 @@ export function createReport({ getStats, loadMap, getMeta }) {
         const out = (o.nickname || '').trim() ? last : renderReport(paintOpts(), { stats: getStats(), meta: getMeta(), maps });
         const blob = await new Promise(res => out.canvas.toBlob(res, 'image/png'));
         if (!blob) { alert('無法產生圖片（可能是內容太長），請減少區塊後再試。'); return; }
-        await deliverFile(blob, `台灣旅遊護照成就報表-${todayStr()}.png`);
+        await deliverFile(blob, `${BRAND.name}成就報表-${todayStr()}.png`);
     }
 
     /** 節慶與民俗活動動圖：產生 GIF 後分享或下載 */
@@ -1046,7 +1046,7 @@ export function createReport({ getStats, loadMap, getMeta }) {
             await new Promise(r => setTimeout(r, 30));   // 先讓按鈕文字更新
             const blob = renderFestivalGif(paintOpts(), { stats: getStats(), meta: getMeta(), maps });
             if (!blob) { alert('沒有要分享的集章卡（還沒有成就，或進階選項全部關掉了）。'); return; }
-            await deliverFile(blob, `台灣旅遊護照節慶與民俗活動-${todayStr()}.gif`);
+            await deliverFile(blob, `${BRAND.name}節慶與民俗活動-${todayStr()}.gif`);
         } catch (e) {
             alert('動圖產生失敗：' + (e && e.message || e));
         } finally {

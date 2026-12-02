@@ -7,7 +7,7 @@
 
 import { Painter, themeColors, deliverFile, loadNickname } from './report.js';
 import { canShareFile } from './device.js';
-import { SUGGEST_PICK_COLOR, SUGGEST_VISITED_COLOR, GROUP_COLOR } from './shared.js';
+import { BRAND, SUGGEST_PICK_COLOR, SUGGEST_VISITED_COLOR, GROUP_COLOR } from './shared.js';
 
 const PREF_KEY = 'fog-suggest';
 const WISH_KEY = 'fog-suggest-wish';
@@ -172,7 +172,7 @@ function paintCard(g, env) {
     const C = g.c;
     const { town, county, map, bbox, visitedSet, targets, progress, via, nickname } = env;
     let y = PAD;
-    g.text('🛂 台灣旅遊護照', PAD, y, { size: 26, weight: 'bold', color: C.accent });
+    g.text(`${BRAND.icon} ${BRAND.name}`, PAD, y, { size: 26, weight: 'bold', color: C.accent });
     g.text('旅行建議', W - PAD, y + 6, { size: 18, color: C.muted, align: 'right' });
     y += 46;
     if (nickname) { g.text(nickname, PAD, y, { size: 30, weight: 'bold', color: C.text, maxW: CW }); y += 46; }
@@ -259,7 +259,7 @@ function paintCard(g, env) {
     g.rect(PAD, y, CW, 1, { fill: C.border });
     y += 18;
     g.text('從去過的地方往外抽一個相鄰的鄉鎮', PAD, y, { size: 16, color: C.muted });
-    g.text('台灣旅遊護照', W - PAD, y, { size: 16, weight: 'bold', color: C.faint, align: 'right' });
+    g.text(BRAND.name, W - PAD, y, { size: 16, weight: 'bold', color: C.faint, align: 'right' });
     return Math.ceil(y + 24 + PAD - 8);
 }
 
@@ -534,7 +534,7 @@ export function createSuggest({ getStats, loadData, addManual }) {
         try {
             const canvas = image();
             const blob = await new Promise(res => canvas.toBlob(res, 'image/png'));
-            await deliverFile(blob, `台灣旅遊護照下一站-${view.county}${view.town}.png`);
+            await deliverFile(blob, `${BRAND.name}下一站-${view.county}${view.town}.png`);
         } catch (e) {
             console.error(e);
             alert('產生圖片失敗：' + e.message);

@@ -1,6 +1,10 @@
 // 成就頁（js/explore.js）與成就報表（js/report.js）共用：資料色、徽章圖形、年份色
 // 這裡的顏色都是資料色，深淺主題相同（介面色一律用 css/theme.css 的 --c-*）
 
+// 品牌字樣：分享圖（成就報表、旅行建議任務卡）的標題與頁尾、匯出檔名、足跡動畫浮水印與檔名都讀這裡
+// 手搓迷霧移植時只改這一行（移植說明 §7-3）
+export const BRAND = { name: '台灣旅遊護照', icon: '🛂' };
+
 // 成就等級色
 export const TIER_COLOR = { bronze: '#c27c4e', silver: '#8e9aa8', gold: '#e0a526', platinum: '#3fa7c2', legend: '#8b5cf6' };
 export const TIER_LABEL = { bronze: '銅', silver: '銀', gold: '金', platinum: '白金', legend: '傳奇' };

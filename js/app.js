@@ -4,7 +4,8 @@
 // 網址加 ?dev 會出現「載入原專案測試資料」（test/ 不會部署）
 
 import { FogClient } from './core/client.js';
-import { createExplore, GROUP_LABEL, HIDDEN_GROUPS } from './explore.js';
+import { createExplore } from './explore.js';
+import { GROUP_LABEL, HIDDEN_GROUPS } from './consts.js';
 import { listSources, saveSource, removeSource, clearSources, newId } from './store.js';
 import * as exif from './adapters/exif.js';
 import * as gtl from './adapters/gtimeline.js';

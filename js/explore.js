@@ -12,22 +12,17 @@
 // 與原專案的差異：不顯示照片數；每年新解鎖改為自繪 SVG（不用 Plotly）
 // 所需套件：Leaflet（成就明細的小地圖；沒有載入時不顯示地圖）
 
-import { TIER_LABEL, ICONS, shapeOf, badgeColors, EARLY_YEAR, yearColor, PLAY_NOW_COLOR, PLAY_PAST_COLOR, CONQUER_LEVELS, conquerColor } from './shared.js';
+import { BRAND, TIER_LABEL, ICONS, shapeOf, badgeColors, EARLY_YEAR, yearColor, PLAY_NOW_COLOR, PLAY_PAST_COLOR, CONQUER_LEVELS, conquerColor } from './shared.js';
 import { TILE } from './tiles.js';
 import { TOUCH, canShareFile } from './device.js';
 import { videoSupport, makeVideo } from './video.js';
 import { loadNickname, saveNickname, NICK_SAMPLE } from './report.js';
 import { sceneSvg, sceneEmoji, stampTilt } from './scenes.js';
+import { GROUP_LABEL, HIDDEN_GROUPS, POINT_STAMPS } from './consts.js';
 
-export const GROUP_LABEL = { milestone: '里程碑', conquer: '制霸', pole: '極點', island: '離島', landmark: '景點', bspot: 'B 級景點', peak: '登山', rail: '臺鐵・高鐵', metro: '捷運', lrt: '輕軌', nature: '國家公園與保護區', festival: '節慶與民俗活動', travel: '旅行' };
-// 隱藏類別：一個都還沒達成時不出現（成就目錄、總覽也不列）
-export const HIDDEN_GROUPS = new Set(['festival']);
 const UNIT_LABEL = { county: '縣市', town: '鄉鎮', village: '村里' };
 const PLACE_GROUPS = new Set(['pole', 'island', 'landmark', 'bspot', 'nature']);   // 有小地圖的地點類
 const COMPACT_GROUPS = new Set(['island', 'landmark', 'bspot', 'nature']);   // 數量多的類別用小卡片
-// 以座標格子計的集點卡（百岳、鐵道車站）：單位與「達成」的說法；明細 id 前綴
-const STATION_STAMP = { unit: '站', verb: '到站', prefix: 'rail_' };
-export const POINT_STAMPS = { peak: { unit: '座', verb: '登頂', prefix: 'peaks_' }, rail: STATION_STAMP, metro: STATION_STAMP, lrt: STATION_STAMP };
 // 迷霧地圖彈窗：地區切換。座標是 data/map_*.json 的 SVG 座標：x＝經度 × MAP_KX、y＝－緯度（tools/export_static.php）
 const MAP_KX = 0.9135;
 const REGIONS = {
@@ -1501,7 +1496,7 @@ export function createExplore(root, { loadMap, loadDetail, manual: manualApi = n
             if (video !== v) return;
             v.abort = null;
             v.blob = out.blob;
-            v.name = `台灣旅遊護照足跡動畫-${todayStr()}.${out.ext}`;
+            v.name = `${BRAND.name}足跡動畫-${todayStr()}.${out.ext}`;
             // 錄完要使用者再按一次才分享（手機的分享選單要剛點過按鈕才能開）
             box.querySelector('.ex-video-btns').innerHTML = `<span class="ex-video-status">完成（${(out.blob.size / 1048576).toFixed(1)} MB，花 ${((performance.now() - t0) / 1000).toFixed(1)} 秒）</span>
                 <button type="button" data-vact="share" class="primary">${canShareFile() ? '📤 分享／儲存' : '⬇ 下載影片'}</button>
@@ -1581,7 +1576,7 @@ export function createExplore(root, { loadMap, loadDetail, manual: manualApi = n
         ctx.fillStyle = v('--c-text-muted');
         ctx.textAlign = 'right';
         ctx.textBaseline = 'bottom';
-        ctx.fillText('台灣旅遊護照', W - pad, H - 10 * u);
+        ctx.fillText(BRAND.name, W - pad, H - 10 * u);
         // 地圖：area 放進 (pad/2, top)–(W - pad/2, H - foot)，置中
         const aw = W - pad, ah = H - foot - top;
         const [x0, y0, x1, y1] = area;
