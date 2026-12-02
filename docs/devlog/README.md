@@ -59,5 +59,6 @@
 | [2026-12-02-01](2026-12-02-01.md) | 配合手搓迷霧移植的小重構：共用常數獨立成 consts.js、品牌字樣集中成 BRAND 常數 |
 | [2026-12-02-02](2026-12-02-02.md) | 成就文案集中到定義檔（achievements.php 的 milestone_units、fixed、cards、節慶 summary），計算程式不再寫死文案 |
 | [2026-12-02-03](2026-12-02-03.md) | 成就改成單一定義清單＋判定器（js/core/judges.js），明細也依判定器分派；移除會讀照片資料庫的開發工具 |
+| [2026-12-02-04](2026-12-02-04.md) | 成就畫面拆成獨立模組（cards/、detail.js、manual-form.js）、來源管理面板 sources-panel.js；畫面 HTML 逐字比對不變 |
 
 逐筆紀錄：[records/](records/)

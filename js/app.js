@@ -14,6 +14,7 @@ import * as manual from './manual.js';
 import { GROUP_COLOR } from './shared.js';
 import { createReport } from './report.js';
 import { createSuggest } from './suggest.js';
+import { createSourcesPanel } from './sources-panel.js';
 import { TOUCH } from './device.js';
 import { openGuide, guideSeen } from './guide.js';
 import { startTour, endTour, tourSeen } from './tour.js';
@@ -190,22 +191,6 @@ async function addSource(src, { persist = true } = {}) {
     else src.temp = true;   // 測試資料：不存進瀏覽器（切換納入計算時也不存）
     renderSources();
     await compute();
-}
-
-/**
- * 來源的「納入計算」開關：關掉的來源（off: true）不參與計算，其他功能（匯出、刪除）照常
- * 狀態存在這個瀏覽器的來源物件裡；備份檔不帶（js/backup.js 只匯出固定欄位），還原後全部納入
- */
-async function setSourceUse(id, on) {
-    const s = app.sources.find(x => x.id === id);
-    if (!s || !s.off === on) return;
-    if (on) delete s.off; else s.off = true;
-    if (!s.temp) await saveSource(s);
-    const picked = new Set(selectedIds());   // 重畫列表時保留勾選
-    renderSources();
-    $('sourceList').querySelectorAll('li[data-id]').forEach(li => { li.querySelector('input.src-sel').checked = picked.has(li.dataset.id); });
-    updateSelection();
-    if (app.explore && app.explore.data()) await compute({ show: false });
 }
 
 // ---------- 手動紀錄（js/manual.js） ----------
@@ -409,23 +394,57 @@ function sourceSummary(s) {
     return { main: `<b>${n0(s.records.lat.length)}</b> 個點位`, detail: [`期間：${range}`, upd] };
 }
 
-/** 已匯入的資料：每列一個來源，勾選後按「刪除所選」 */
+/**
+ * 已匯入的資料：清單、勾選、納入計算開關、刪除、匯出由 js/sources-panel.js 負責（移植說明 §7-2），
+ * 這裡只提供讀寫（包 IndexedDB 的 js/store.js 與 app.sources），並在變動後重新計算
+ */
+const sourceStore = {
+    async list() {
+        return app.sources.map(s => {
+            const sum = sourceSummary(s);
+            return { id: s.id, name: s.name, off: !!s.off, icon: sourceIcon(s), main: sum.main, detail: sum.detail, count: s.records.lat.length };
+        });
+    },
+    /** 關掉的來源（off: true）不參與計算；狀態存在這個瀏覽器的來源物件裡，備份檔不帶（還原後全部納入） */
+    async setEnabled(id, on) {
+        const s = app.sources.find(x => x.id === id);
+        if (!s) return;
+        if (on) delete s.off; else s.off = true;
+        if (!s.temp) await saveSource(s);
+    },
+    async remove(ids, { all }) {
+        if (all) await clearSources();
+        else for (const id of ids) await removeSource(id);
+        app.sources = app.sources.filter(s => !ids.includes(s.id));
+    },
+    async exportBackup(ids) {
+        return exportBackup(app.sources.filter(s => ids.includes(s.id)), { includePath: app.includePath });
+    },
+};
+
+async function onSourcesChange(what, info) {
+    if (what === 'exported') { app.lastExport = info; return; }   // 開發測試用
+    if (what === 'removed' && info.all) try { localStorage.removeItem(STEPS_KEY); } catch (err) { /* 只影響打勾 */ }   // 全部刪掉：三步驟從頭來
+    renderSourcesChrome();
+    if (what === 'enabled') { if (app.explore && app.explore.data()) await compute({ show: false }); }
+    else if (app.sources.length || app.explore?.data()) await compute({ show: false }); else hideToc();
+}
+
+const sourcesPanel = () => app.panel ??= createSourcesPanel({
+    el: { list: $('sourceList'), selectAll: $('selectAll'), count: $('sourceCount'), exportBtn: $('exportBtn'), deleteBtn: $('deleteBtn') },
+    store: sourceStore, onChange: onSourcesChange, canShare: () => TOUCH,
+});
+
+/** 已匯入的資料區塊：標題、三步驟、來源清單 */
 function renderSources() {
-    const box = $('imported');
-    box.hidden = !app.sources.length;
+    renderSourcesChrome();
+    sourcesPanel().render();
+}
+
+function renderSourcesChrome() {
+    $('imported').hidden = !app.sources.length;
     $('sourcesTitle').textContent = app.sources.length ? '再加入資料來源' : '選擇資料來源';
     renderSteps();
-    $('sourceList').innerHTML = app.sources.map(s => `
-        <li data-id="${esc(s.id)}"${s.off ? ' class="off"' : ''}>
-            <input type="checkbox" class="src-sel" aria-label="選取「${esc(s.name || '未命名')}」">
-            <span class="icon">${sourceIcon(s)}</span>
-            <div class="src-body"><div class="name">${esc(s.name || '未命名')}${s.off ? ' <span class="src-off-tag">不納入計算</span>' : ''}</div>${(sum => `<div class="meta">${sum.main}</div>
-                <details class="src-more"><summary>詳細資訊</summary><div class="meta">${sum.detail.filter(Boolean).join('<br>')}</div></details>`)(sourceSummary(s))}</div>
-            <label class="src-use" title="${s.off ? '目前不納入計算，打開後重新計算' : '關掉後這個來源不參與計算'}">
-                <input type="checkbox" role="switch"${s.off ? '' : ' checked'} aria-label="「${esc(s.name || '未命名')}」納入計算">
-                <span class="src-use-text">納入計算</span></label>
-        </li>`).join('');
-    updateSelection();
 }
 
 /** 首頁三步驟：三步都可以按（沒有資料也能看成就、手動加入）；做過的步驟打勾、底色填滿（1 有資料、2 打開過成就、3 匯出或分享過卡片） */
@@ -458,46 +477,7 @@ function markStep(step) {
     renderSteps();
 }
 
-/** 依勾選狀態更新：全選框、所選筆數、刪除按鈕、列的底色 */
-function updateSelection() {
-    const boxes = [...$('sourceList').querySelectorAll('input.src-sel')];
-    const n = boxes.filter(b => b.checked).length;
-    boxes.forEach(b => b.closest('li').classList.toggle('selected', b.checked));
-    const all = $('selectAll');
-    all.checked = n > 0 && n === boxes.length;
-    all.indeterminate = n > 0 && n < boxes.length;
-    $('sourceCount').textContent = n ? `已選 ${n} / ${boxes.length} 個` : `共 ${boxes.length} 個來源`;
-    $('deleteBtn').disabled = !n;
-    $('deleteBtn').textContent = n ? `🗑 刪除所選（${n}）` : '🗑 刪除所選';
-    $('exportBtn').textContent = n ? `⬇ 匯出所選（${n}）` : '⬇ 匯出備份';
-}
-
-/** 勾選的來源 id */
-const selectedIds = () => [...$('sourceList').querySelectorAll('li[data-id]')]
-    .filter(li => li.querySelector('input.src-sel').checked).map(li => li.dataset.id);
-
 // ---------- 備份 ----------
-
-/** 匯出備份：有勾選就匯出勾選的，否則全部。手機（觸控）有系統分享選單時用分享，其他直接下載 */
-async function doExport() {
-    const ids = selectedIds();
-    const pick = ids.length ? app.sources.filter(s => ids.includes(s.id)) : app.sources;
-    if (!pick.length) return;
-    const total = pick.reduce((a, s) => a + s.records.lat.length, 0);
-    if (!confirm(`匯出 ${pick.length} 個來源、共 ${n0(total)} 筆紀錄成備份檔（.json）。\n\n這個檔案含有你的位置紀錄（座標與時間），請自行保管，不要公開分享。`)) return;
-    const { blob, filename, size } = exportBackup(pick, { includePath: app.includePath });
-    const file = new File([blob], filename, { type: 'application/json' });
-    if (TOUCH && navigator.canShare && navigator.canShare({ files: [file] })) {
-        try { await navigator.share({ files: [file], title: filename }); return; }
-        catch (e) { if (e.name === 'AbortError') return; /* 分享失敗就改下載 */ }
-    }
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url; a.download = filename;
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 10000);
-    app.lastExport = { filename, size };   // 開發測試用
-}
 
 /**
  * 匯入備份。以來源 id 判斷是不是同一份資料，再比最後修改時間：
@@ -780,38 +760,6 @@ function bindUi() {
         if (a.dataset.go === 'detail') $('ex-detail-sec').open = true;
         if (a.dataset.go === 'badges') $('ex-badges-sec').open = true;
         if (lazy) document.querySelector(a.getAttribute('href'))?.scrollIntoView();
-    });
-
-    // 已匯入的來源：點整列切換勾選、全選、刪除所選
-    $('sourceList').addEventListener('click', e => {
-        const li = e.target.closest('li[data-id]');
-        if (!li || e.target.closest('.src-more, .src-use')) return;   // 展開詳細資訊、納入計算開關不切換勾選
-        if (e.target.type !== 'checkbox') { const b = li.querySelector('input.src-sel'); b.checked = !b.checked; }
-        updateSelection();
-    });
-    // 納入計算開關：切換後重新計算（已計算過時）
-    $('sourceList').addEventListener('change', e => {
-        if (!e.target.matches('.src-use input')) return;
-        setSourceUse(e.target.closest('li[data-id]').dataset.id, e.target.checked);
-    });
-    $('selectAll').addEventListener('change', e => {
-        $('sourceList').querySelectorAll('input.src-sel').forEach(b => { b.checked = e.target.checked; });
-        updateSelection();
-    });
-    $('exportBtn').addEventListener('click', doExport);
-    $('deleteBtn').addEventListener('click', async () => {
-        const ids = selectedIds();
-        const pick = app.sources.filter(s => ids.includes(s.id));
-        if (!pick.length) return;
-        const names = pick.map(s => `・${s.name || '未命名'}`).join('\n');
-        if (!confirm(`刪除以下 ${pick.length} 個匯入的資料？\n${names}\n\n只會刪除這個瀏覽器裡的匯入結果，不會動到你的照片；刪除後需要重新匯入。`)) return;
-        const all = pick.length === app.sources.length;
-        if (all) await clearSources();
-        else for (const s of pick) await removeSource(s.id);
-        app.sources = app.sources.filter(s => !ids.includes(s.id));
-        if (all) try { localStorage.removeItem(STEPS_KEY); } catch (err) { /* 只影響打勾 */ }   // 全部刪掉：三步驟從頭來
-        renderSources();
-        if (app.sources.length || app.explore?.data()) await compute({ show: false }); else hideToc();
     });
 
     // 取消匯入

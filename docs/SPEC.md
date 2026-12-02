@@ -324,12 +324,16 @@ photo_fog_static/
 ├─ js/
 │  ├─ theme.js     深淺色切換（head 同步載入）
 │  ├─ app.js       啟動、匯入、模式切換、成就目錄
-│  ├─ explore.js   成就頁 UI（改寫自原 explore.js）
+│  ├─ sources-panel.js  已匯入的資料來源面板（清單、納入計算、刪除、匯出；讀寫由 app.js 傳入的 store 負責，2026-12-02）
+│  ├─ explore.js   成就頁 UI（改寫自原 explore.js）：探索率、迷霧地圖、播放動畫、明細；成就區的事件
+│  ├─ cards/       成就卡片渲染器（2026-12-02）：index.js（依卡片樣式選渲染器、組成各大類段落與進度環）、badge.js、stamp.js（集點卡）、festival.js（集章卡）、common.js；只讀計算結果、回傳 HTML
+│  ├─ detail.js    成就明細彈窗（表格、小地圖、手動紀錄的加入與刪除；2026-12-02 從 explore.js 拆出）
+│  ├─ manual-form.js  「我去過」加入表單、集點卡搜尋選單、刪除確認（讀寫透過傳入的 manual 介面）
 │  ├─ shared.js    成就頁與報表共用的資料色、徽章圖形、年份色
 │  ├─ report.js    成就報表 PNG（Canvas 2D）
 │  ├─ manual.js    手動紀錄
 │  ├─ backup.js    資料備份與轉移
-│  ├─ core/        geo.js、compute.js、data.js、client.js
+│  ├─ core/        geo.js、compute.js、judges.js（成就判定器）、fmt.js、data.js、client.js
 │  ├─ worker/      compute.worker.js
 │  ├─ store.js     IndexedDB（第 4 階段）
 │  └─ adapters/    exif.js、gphotos.js、gtimeline.js（第 4～6 階段）
@@ -479,7 +483,7 @@ photo_fog_static/
 | `js/manual.js` | 手動紀錄來源（id 固定 `manual`）、items → records、日期轉換、同地點同日檢查、備份逐筆合併 |
 | `tools/export_static.php` | 以範圍判定的地點加 `rep`（最大一塊面的 `ST_PointOnSurface`，73 個） |
 | `js/core/compute.js` | kind 3 和照片一樣；**kind 4** 不參與村里、半徑、保護區判定，只依 `targets` 讓指定地點解鎖；明細的手動紀錄各列一行（`manual`：編號）；地點明細回傳 `add`，集點卡未到的列帶 `add` |
-| `js/explore.js` | 明細彈窗：「我有去過，手動加入！」／「再加一筆手動紀錄」、未到的山或車站「＋ 我去過」、加入表單（日期可不填、不可未來）、🗑 刪除（先確認）；資料更新時重開同一個明細 |
+| `js/detail.js`、`js/manual-form.js` | 明細彈窗：「我有去過，手動加入！」／「再加一筆手動紀錄」、未到的山或車站「＋ 我去過」、加入表單（日期可不填、不可未來）、🗑 刪除（先確認）；資料更新時重開同一個明細 |
 | `js/app.js` | 加入／刪除、照片模式自動切換、來源清單摘要、匯入備份時逐筆合併 |
 | `js/backup.js` | 手動紀錄每行多存 `[…, 編號, 對象, 名稱, 加入時間]`；kind 接受 0～4 |
 

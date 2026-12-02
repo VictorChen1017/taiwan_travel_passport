@@ -12,17 +12,16 @@
 // 與原專案的差異：不顯示照片數；每年新解鎖改為自繪 SVG（不用 Plotly）
 // 所需套件：Leaflet（成就明細的小地圖；沒有載入時不顯示地圖）
 
-import { BRAND, TIER_LABEL, ICONS, shapeOf, badgeColors, EARLY_YEAR, yearColor, PLAY_NOW_COLOR, PLAY_PAST_COLOR, CONQUER_LEVELS, conquerColor } from './shared.js';
-import { TILE } from './tiles.js';
+import { BRAND, EARLY_YEAR, yearColor, PLAY_NOW_COLOR, PLAY_PAST_COLOR, CONQUER_LEVELS, conquerColor } from './shared.js';
 import { TOUCH, canShareFile } from './device.js';
 import { videoSupport, makeVideo } from './video.js';
 import { loadNickname, saveNickname, NICK_SAMPLE } from './report.js';
-import { sceneSvg, sceneEmoji, stampTilt } from './scenes.js';
-import { GROUP_LABEL, HIDDEN_GROUPS, POINT_STAMPS } from './consts.js';
+import { GROUP_LABEL } from './consts.js';
+import { badgesHtml, overviewHtml, groupProgress } from './cards/index.js';
+import { createDetail } from './detail.js';
+import { todayStr } from './manual-form.js';
 
 const UNIT_LABEL = { county: '縣市', town: '鄉鎮', village: '村里' };
-const PLACE_GROUPS = new Set(['pole', 'island', 'landmark', 'bspot', 'nature']);   // 有小地圖的地點類
-const COMPACT_GROUPS = new Set(['island', 'landmark', 'bspot', 'nature']);   // 數量多的類別用小卡片
 // 迷霧地圖彈窗：地區切換。座標是 data/map_*.json 的 SVG 座標：x＝經度 × MAP_KX、y＝－緯度（tools/export_static.php）
 const MAP_KX = 0.9135;
 const REGIONS = {
@@ -40,7 +39,6 @@ const regionBox = ([w, s, e, n]) => ({ x: w * MAP_KX, y: -n, w: (e - w) * MAP_KX
 // 村里再多四級（按鈕一級 1.5 倍 → ÷ 1.5⁴ ≈ 5.1，約 3 公里寬），方便手指點小村里（2026-11-26 維護者要求，先兩級、再逐次各加一級）。
 // 村里界簡化容許值約 180 公尺，放到最大時直線感較明顯，但整層一起簡化、不會有縫
 const MIN_VIEW_W = { county: 0.15, town: 0.15, village: 0.15 / 1.5 ** 4 };
-const isPointDetail = id => Object.values(POINT_STAMPS).some(p => id.startsWith(p.prefix));
 
 const pad = n => String(n).padStart(2, '0');
 // 紀錄的 time 是「當地時鐘時間當成 UTC」，一律用 getUTC*
@@ -1657,50 +1655,12 @@ export function createExplore(root, { loadMap, loadDetail, manual: manualApi = n
         wrap.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openModal(); } });
     }
 
-    // ---------- 成就徽章 ----------
-
-    function badgeSvg(a) {
-        // 未達成用主題色（CSS 變數，SVG 以 style 套用才吃得到 var()）
-        const [color, ring] = badgeColors(a) || ['var(--c-badge-off)', 'var(--c-badge-off-ring)'];
-        const [outer, inner] = shapeOf(a.group);
-        const icon = ICONS[a.icon] || ICONS.star;
-        return `<svg viewBox="0 0 80 80" class="ex-badge-svg" aria-hidden="true">
-            <path d="${outer}" style="fill:${ring}"/><path d="${inner}" style="fill:${color}"/>
-            <g transform="translate(24 24) scale(1.333)"><path d="${icon}" fill="#fff" fill-rule="evenodd" opacity="${a.done ? 1 : 0.85}"/></g>
-        </svg>`;
-    }
-
-    /** 各大類的進度（登山、鐵道以格子計，其餘以成就數計） */
-    function groupProgress(list, g) {
-        const items = list.filter(a => a.group === g);
-        if (!items.length) return null;
-        const ps = POINT_STAMPS[g];
-        if (ps) {
-            const cells = items.flatMap(a => a.cells || []);
-            return { done: cells.filter(x => x.done).length, total: cells.length, unit: ps.unit };
-        }
-        return { done: items.filter(a => a.done).length, total: items.length, unit: null };
-    }
+    // ---------- 成就徽章（卡片 HTML 由 js/cards/ 的渲染器產生，這裡只負責放進頁面與事件） ----------
 
     // 成就徽章摺疊時的總覽：每個大類一個進度環
     function renderAchOverview(list) {
-        const r = 30, c = 2 * Math.PI * r;
         const ov = root.querySelector('#ex-ach-overview');
-        ov.innerHTML = Object.keys(GROUP_LABEL).map(g => {
-            const p = groupProgress(list, g);
-            if (!p) return '';
-            const { done, total, unit } = p;
-            const ratio = total ? done / total : 0;
-            return `<span class="ex-ach-ring" data-group="${g}" title="${GROUP_LABEL[g]}：${done} / ${total}${unit ? ' ' + unit : ''}（點擊展開到這一類）">
-                <svg viewBox="0 0 80 80">
-                    <circle cx="40" cy="40" r="${r}" class="ex-donut-bg"/>
-                    <circle cx="40" cy="40" r="${r}" class="ex-donut-fg" stroke-dasharray="${(c * ratio).toFixed(2)} ${c.toFixed(2)}" transform="rotate(-90 40 40)"/>
-                    <text x="40" y="45" class="ex-ach-ring-pct">${Math.round(ratio * 100)}%</text>
-                </svg>
-                <span class="ex-ach-ring-text"><b>${GROUP_LABEL[g]}</b>
-                    <span>${done} / ${total}${unit ? ' ' + unit : ''}</span>
-                    ${done >= total ? '<small class="full">✓ 全部達成</small>' : `<small>還差 ${total - done} ${unit || '個'}</small>`}</span></span>`;
-        }).join('');
+        ov.innerHTML = overviewHtml(list);
 
         // 點某一類的卡片：展開成就區並捲到那一類（點卡片以外的標題列照常展開到最上面）
         if (!ov._bound) {
@@ -1743,416 +1703,37 @@ export function createExplore(root, { loadMap, loadDetail, manual: manualApi = n
         const done = list.filter(a => a.done).length;
         root.querySelector('#ex-badge-count').textContent = `已達成 ${done} / ${list.length}`;
         renderAchOverview(list);
-        const groups = Object.keys(GROUP_LABEL);
-        // 每個類別一段（可收合）：大標題＋達成數；有分區（section）的再分小標題；
-        // 縣市制霸集點卡單獨一整列，其餘徽章置中排列；鐵道三類的路線制霸徽章放在集點卡上方
         const box = root.querySelector('#ex-badges');
         // 各類預設收起；重新計算（切換模式、手動加入）時保留使用者展開的類別
         const wasOpen = new Set([...box.querySelectorAll('.ex-badge-group[open]')].map(d => d.id));
-        box.innerHTML = groups.map(g => {
-            const items = list.filter(a => a.group === g);
-            if (!items.length) return '';
-            if (g === 'festival') {
-                return `<details class="ex-badge-group" id="ach-${g}"${wasOpen.has(`ach-${g}`) ? ' open' : ''}>
-                    <summary class="ex-badge-group-title g-${g}">${GROUP_LABEL[g]}
-                        <span>${items.filter(a => a.done).length} / ${items.length}</span></summary>
-                    ${items.map(festivalCard).join('')}</details>`;
-            }
-            const stamps = items.filter(a => a.cells), cards = items.filter(a => !a.cells);
-            const sections = [...new Set(cards.map(a => a.section || ''))];
-            const card = COMPACT_GROUPS.has(g) ? a => badgeCard(a, true) : a => badgeCard(a);
-            const grids = sections.map(s => {
-                const sc = cards.filter(a => (a.section || '') === s);
-                const grid = `<div class="ex-badge-grid${COMPACT_GROUPS.has(g) ? ' compact' : ''}">${sc.map(card).join('')}</div>`;
-                // 鐵道的「路線制霸」預設收起（常看的是下方的車站集點卡），點標題展開
-                if (s === '路線制霸') {
-                    return `<details class="ex-route-fold"><summary class="ex-badge-sub">${esc(s)}<span>${sc.filter(a => a.done).length} / ${sc.length}</span>
-                        <span class="ex-route-hint">展開</span></summary>${grid}</details>`;
-                }
-                return `${s ? `<div class="ex-badge-sub">${esc(s)}<span>${sc.filter(a => a.done).length} / ${sc.length}</span></div>` : ''}${grid}`;
-            }).join('');
-            return `<details class="ex-badge-group" id="ach-${g}"${wasOpen.has(`ach-${g}`) ? ' open' : ''}>
-                <summary class="ex-badge-group-title g-${g}">${GROUP_LABEL[g]}
-                    <span>${items.filter(a => a.done).length} / ${items.length}</span></summary>
-                ${POINT_STAMPS[g] && g !== 'peak' ? grids + stampGroups(stamps) : stampGroups(stamps) + grids}</details>`;
-        }).join('');
+        box.innerHTML = badgesHtml(list, wasOpen);
         if (!box._bound) {
             box._bound = true;
             const open = e => {
                 const el = e.target.closest('.ex-badge[data-id]');
                 // 集點卡上點某個格子：地圖以那個點為中心
                 const cell = e.target.closest('.ex-stamp-cell[data-lat]');
-                if (el) openDetail(el.dataset.id, cell ? [+cell.dataset.lat, +cell.dataset.lng] : null, cell ? +cell.dataset.code : null);
+                if (el) detail.open(el.dataset.id, cell ? [+cell.dataset.lat, +cell.dataset.lng] : null, cell ? +cell.dataset.code : null);
             };
             box.addEventListener('click', open);
             box.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(e); } });
         }
     }
 
-    // 集點卡依分區（section）加小標題（鐵道：臺鐵／阿里山林業鐵路／高鐵／捷運），標題右側是格子達成數
-    function stampGroups(stamps) {
-        const sections = [...new Set(stamps.map(a => a.section || ''))];
-        return sections.map(s => {
-            const sc = stamps.filter(a => (a.section || '') === s);
-            if (!s) return sc.map(conquerCard).join('');
-            const cells = sc.flatMap(a => a.cells);
-            const unit = POINT_STAMPS[sc[0].group]?.unit || '格';
-            // 有站級的（臺鐵）加圖例：格子顏色依站級反過來，大站銅、小站金
-            const legend = cells.some(c => c.tier) ? `<small class="ex-grade-legend">格子顏色：<i class="g-bronze"></i>特等／一等站
-                <i class="g-silver"></i>二等站 <i class="g-gold"></i>三等／簡易／招呼站</small>` : '';
-            return `<div class="ex-badge-sub">${esc(s)}<span>${cells.filter(c => c.done).length} / ${cells.length} ${unit}</span>${legend}</div>
-                ${sc.map(conquerCard).join('')}`;
-        }).join('');
-    }
+    // ---------- 成就明細彈窗（js/detail.js；手動加入表單在 js/manual-form.js） ----------
 
-    function progressText(a) {
-        const p = Number.isInteger(a.progress) ? a.progress.toLocaleString() : a.progress;
-        return `${p} / ${a.target.toLocaleString()}`;
-    }
-
-    // compact：地點類小卡片（沒有進度條，只顯示已造訪／未造訪）
-    function badgeCard(a, compact) {
-        const pct = Math.min(100, a.progress / a.target * 100);
-        // 有明細的卡片可點開：旅行類、已達成的，以及地點類（未造訪也能看小地圖上的位置）
-        const place = PLACE_GROUPS.has(a.group);
-        // 鐵道的路線制霸未達成也能點開（看該線哪些站還沒到）
-        const clickable = a.detail && (a.group === 'travel' || a.done || place || !!POINT_STAMPS[a.group]);
-        const status = compact
-            ? (a.done ? `<div class="ex-badge-date">🗓 ${a.date ? fmtDate(a.date) : '時間不明'}</div>` : '<div class="ex-badge-prog"><span>尚未造訪</span></div>')
-            : a.done
-                ? `<div class="ex-badge-date">🗓 ${a.date ? fmtDate(a.date) + ' 達成' : '已達成（時間不明）'}</div>`
-                : `<div class="ex-badge-prog"><div class="ex-bar"><div class="ex-bar-fill" style="width:${pct.toFixed(1)}%"></div></div><span>${progressText(a)}</span></div>`;
-        return `<div class="ex-badge${a.done ? ' done' : ''}${compact ? ' compact' : ''}${clickable ? ' clickable' : ''}"
-            ${clickable ? `data-id="${esc(a.id)}" role="button" tabindex="0"` : ''}
-            title="${esc(a.desc)}${a.note ? '\n' + esc(a.note) : ''}${clickable ? '\n（點擊看明細）' : ''}">
-            ${badgeSvg(a)}
-            <div class="ex-badge-name">${esc(a.name)}${a.tier ? `<span class="ex-tier t-${a.tier}">${TIER_LABEL[a.tier]}</span>` : ''}</div>
-            <div class="ex-badge-desc">${esc(a.desc)}</div>
-            ${status}
-            ${a.note && !compact ? `<div class="ex-badge-note">${esc(a.note)}</div>` : ''}
-            ${clickable ? `<div class="ex-badge-more">${place && !a.done ? '🗺 看地點' : '📋 看明細'}</div>` : ''}
-        </div>`;
-    }
-
-    // ---------- 成就明細彈窗（旅行：達成的日子／年份；地點：每次造訪） ----------
-
-    let dmodal = null;
-    const detailCache = new Map();
-
-    function buildDetailModal() {
-        dmodal = document.createElement('div');
-        dmodal.className = 'ex-modal ex-dmodal';
-        dmodal.hidden = true;
-        dmodal.innerHTML = `
-            <div class="ex-modal-box ex-dmodal-box" role="dialog" aria-modal="true" aria-labelledby="ex-dmodal-title">
-                <div class="ex-modal-head">
-                    <span id="ex-dmodal-title" class="ex-modal-title"></span>
-                    <span class="ex-modal-hint ex-dmodal-desc"></span>
-                    <span class="ex-modal-tools">
-                        <span class="ex-seg ex-dmodal-sort">
-                            <button type="button" data-sort="date">依日期</button>
-                            <button type="button" data-sort="value">依數量</button>
-                        </span>
-                        <button type="button" data-act="close" class="ex-modal-x" title="關閉（Esc）">✕</button>
-                    </span>
-                </div>
-                <div class="ex-dmodal-note"></div>
-                <div class="ex-dmap" hidden></div>
-                <div class="ex-dmodal-body"></div>
-            </div>`;
-        document.body.appendChild(dmodal);
-        dmodal.addEventListener('click', e => {
-            const t = e.target;
-            if (t === dmodal || t.dataset.act === 'close') closeDetail();
-            else if (t.dataset.sort && dmodal._data) { dmodal._sort = t.dataset.sort; drawDetail(); }
-            else if (t.dataset.madd && dmodal._addInfo) openAddForm(t.closest('.ex-madd'), dmodal._addInfo);
-            else if (t.dataset.mpick !== undefined) openPicker(t.closest('.ex-madd'));
-            else if (t.dataset.mrow !== undefined) {
-                const r = dmodal._rows[+t.dataset.mrow];
-                // 從搜尋選單或最上方帶入的按鈕選的：表單接在加入鈕那一列（選單本身會被 openAddForm 收掉）
-                const anchor = t.closest('.ex-mpick, .ex-mpick-box') ? dmodal.querySelector('.ex-mpick-box') : t.closest('.ex-drow');
-                if (r && r.add) openAddForm(anchor, r.add);
-            }
-            else if (t.dataset.mdel !== undefined) deleteManual(+t.dataset.mdel);
-            else if (t.dataset.mok !== undefined) submitAddForm(t.closest('.ex-mform'));
-            else if (t.dataset.mcancel !== undefined) t.closest('.ex-mform').remove();
-        });
-        document.addEventListener('keydown', e => { if (e.key === 'Escape' && !dmodal.hidden) closeDetail(); });
-    }
-
-    // pick：集點卡上點的格子編號（車站、山），「手動加入」直接帶入這一站，不用再搜尋
-    async function openDetail(id, focus = null, pick = null) {
-        if (!dmodal) buildDetailModal();
-        dmodal._pick = pick;
-        const a = state.data.achievements.find(x => x.id === id);
-        dmodal.querySelector('.ex-modal-title').textContent = `📋 ${a ? a.name : ''}`;
-        dmodal.querySelector('.ex-dmodal-desc').textContent = a ? a.desc : '';
-        dmodal.querySelector('.ex-dmodal-note').textContent = '';
-        dmodal.querySelector('.ex-dmodal-body').innerHTML = '<div class="ex-empty">計算明細中…</div>';
-        dmodal.querySelectorAll('.ex-dmodal-sort button').forEach(b => b.classList.remove('active'));
-        dmodal._data = null;
-        dmodal._id = id;
-        dmodal.querySelector('.ex-dmap').hidden = true;
-        dmodal.hidden = false;
-        document.body.classList.add('ex-modal-open');
-        let d = detailCache.get(id);
-        if (!d) {
-            try {
-                d = await loadDetail(id);
-            } catch (e) {
-                d = { ok: false, error: '明細計算失敗' };
-            }
-            if (d.ok) detailCache.set(id, d);
-        }
-        if (dmodal._id !== id) return; // 計算期間又點了別張
-        if (!d.ok) { dmodal.querySelector('.ex-dmodal-body').innerHTML = `<div class="ex-empty">❌ ${esc(d.error || '計算失敗')}</div>`; return; }
-        dmodal._data = d;
-        dmodal._sort = d.sort || 'date';
-        drawDetail();
-        drawDetailMap(d.geo, focus);
-    }
-
-    function drawDetail() {
-        const d = dmodal._data, key = dmodal._sort;
-        dmodal.querySelectorAll('.ex-dmodal-sort button').forEach(b => b.classList.toggle('active', b.dataset.sort === key));
-        // 依數量排序只對旅行類有意義（單日縣市數、單年村里數、照片數）
-        dmodal.querySelector('.ex-dmodal-sort').hidden = !['road_trip', 'multi_town', 'annual', 'regular'].includes(d.id);
-        dmodal.querySelector('.ex-dmodal-note').textContent = d.note || `${d.rows.length} 筆`;
-        const rows = [...d.rows].sort((x, y) => y[key] - x[key] || y.date - x.date);
-        const body = dmodal.querySelector('.ex-dmodal-body');
-        body.classList.toggle('name-first', d.id === 'regular' || isPointDetail(d.id) || !!d.nameFirst); // 第一欄是較長的名稱（村里、山名、站名）
-        body.classList.toggle('two-col', d.columns.length === 2);
-        const ps = Object.values(POINT_STAMPS).find(p => d.id.startsWith(p.prefix));
-        // 手動紀錄：地點類在最下方「我有去過，手動加入！」；集點卡在未到的列旁「＋ 我去過」；手動紀錄的列可刪除
-        const canManual = !!manualApi;
-        const addBox = canManual && d.add && !(d.add.years && !d.add.years.length) ? `<div class="ex-madd">
-            <button type="button" class="ex-mbtn primary" data-madd="main">✋ ${d.add.years ? '手動加入其他年份' : rows.some(r => r.hit) ? '再加一筆手動紀錄' : '我有去過，手動加入！'}</button></div>` : '';
-        dmodal._addInfo = d.add || null;
-        const withAct = canManual && rows.some(r => r.add || r.manual !== undefined);
-        body.classList.toggle('with-act', withAct);
-        if (!rows.length) { body.innerHTML = `<div class="ex-empty">${ps ? `還沒有${ps.verb}任何一${ps.unit}` : d.geo ? '還沒有在這裡的足跡' : '沒有資料'}</div>${addBox}`; return; }
-        const act = (r, i) => !withAct ? '' : r.manual !== undefined
-            ? `<span class="ex-dact"><button type="button" class="ex-mbtn" data-mdel="${r.manual}" title="刪除這筆手動紀錄">🗑 刪除</button></span>`
-            : r.add ? `<span class="ex-dact"><button type="button" class="ex-mbtn" data-mrow="${i}">＋ 我去過</button></span>` : '<span class="ex-dact"></span>';
-        dmodal._rows = rows;
-        // 集點卡（車站、山）：明細最上方放「手動加入」，可搜尋未到的項目（未到的列排在最下面，不好找）
-        // 從集點卡或地圖點了某個未到的站：直接帶入那一站，按下去只要選日期
-        const what = ps && ps.unit === '座' ? '山' : '車站';
-        const picked = dmodal._pick != null ? rows.findIndex(r => r.add && r.add.target === `${d.id}#${dmodal._pick}`) : -1;
-        const pickBox = !(canManual && ps && rows.some(r => r.add)) ? ''
-            : picked >= 0 ? `<div class="ex-madd ex-mpick-box">
-                <button type="button" class="ex-mbtn primary" data-mrow="${picked}">✋ 手動加入「${esc(rows[picked].add.label)}」</button>
-                <button type="button" class="ex-mbtn" data-mpick>選其他${what === '山' ? '山' : '站'}</button></div>`
-            : `<div class="ex-madd ex-mpick-box">
-                <button type="button" class="ex-mbtn primary" data-mpick>✋ 手動加入${what}</button></div>`;
-        const head = `<div class="ex-drow ex-dhead">${d.columns.map(c => `<span>${esc(c)}</span>`).join('')}${withAct ? '<span class="ex-dact"></span>' : ''}</div>`;
-        body.innerHTML = pickBox + head + rows.map((r, i) => {
-            const cells = r.cells.map(c => `<span>${esc(c)}</span>`).join('') + act(r, i);
-            if (!r.items || !r.items.length) return `<div class="ex-drow${r.hit ? '' : ' miss'}${r.manual !== undefined ? ' manual' : ''}">${cells}</div>`;
-            return `<details class="ex-dfold${r.hit ? '' : ' miss'}"><summary class="ex-drow">${cells}</summary>
-                <div class="ex-ditems"><small>${esc(r.items_label || '')}</small>
-                ${r.items.map(x => `<span class="ex-chip on">${esc(x)}</span>`).join('')}</div></details>`;
-        }).join('') + addBox;
-        body.scrollTop = 0;
-    }
-
-    // ---------- 手動紀錄（加入表單、刪除） ----------
-
-    const todayStr = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-
-    /** 在 anchor 後面打開加入表單（同時只開一個） */
-    function openAddForm(anchor, info) {
-        dmodal.querySelectorAll('.ex-mform').forEach(f => f.remove());
-        const f = document.createElement('div');
-        f.className = 'ex-mform';
-        if (info.years) {
-            // 節慶活動：選年份（以那一屆的開城日記錄）
-            f.innerHTML = `<div class="ex-mform-title">✋ 手動加入「${esc(info.label)}」</div>
-                <label>哪一年 <select>${info.years.slice().reverse().map(y => `<option value="${y.date}">${y.year} 年（${y.range}）</option>`).join('')}</select></label>
-                <div class="ex-mform-hint">記在那一屆的開城日；只算這個成就，不會解鎖村里。</div>
-                <div class="ex-mform-msg" hidden></div>
-                <div class="ex-mform-btns"><button type="button" class="ex-mbtn primary" data-mok>加入</button>
-                    <button type="button" class="ex-mbtn" data-mcancel>取消</button></div>`;
-            f._info = info;
-            anchor.after(f);
-            f.querySelector('select').focus();
-            f.scrollIntoView({ block: 'nearest' });
-            return;
-        }
-        f.innerHTML = `<div class="ex-mform-title">✋ 手動加入「${esc(info.label)}」</div>
-            <label>造訪日期 <input type="date" max="${todayStr()}"></label>
-            <div class="ex-mform-hint">日期可以不填：不填仍算去過，但不參與和日期有關的成就（例如每年新解鎖）。${info.area ? '<br>以範圍判定的地點只解鎖這個成就，不會解鎖村里。' : '<br>也會解鎖這個地點所在的村里。'}</div>
-            <div class="ex-mform-msg" hidden></div>
-            <div class="ex-mform-btns"><button type="button" class="ex-mbtn primary" data-mok>加入</button>
-                <button type="button" class="ex-mbtn" data-mcancel>取消</button></div>`;
-        f._info = info;
-        anchor.after(f);
-        f.querySelector('input').focus();
-        f.scrollIntoView({ block: 'nearest' });
-    }
-
-    /** 集點卡的搜尋選單：輸入名稱篩選未到的項目，點一個就在下方打開加入表單 */
-    const PICK_MAX = 30;
-    function openPicker(anchor) {
-        dmodal.querySelectorAll('.ex-mform').forEach(f => f.remove());
-        const cands = dmodal._rows.map((r, i) => ({ r, i })).filter(x => x.r.add);
-        const isPeak = (dmodal._data.id || '').startsWith(POINT_STAMPS.peak.prefix);
-        const f = document.createElement('div');
-        f.className = 'ex-mform ex-mpick';
-        f.innerHTML = `<div class="ex-mform-title">✋ 手動加入${isPeak ? '山' : '車站'}：先選${isPeak ? '哪一座' : '哪一站'}</div>
-            <input type="search" placeholder="輸入${isPeak ? '山名' : '站名'}搜尋（共 ${cands.length} ${isPeak ? '座' : '站'}未${isPeak ? '登頂' : '到'}）" autocomplete="off">
-            <div class="ex-mpick-list"></div>
-            <div class="ex-mform-btns"><button type="button" class="ex-mbtn" data-mcancel>取消</button></div>`;
-        const list = f.querySelector('.ex-mpick-list');
-        const draw = () => {
-            const norm = s => s.replace(/臺/g, '台');   // 站名用「臺」，使用者多半打「台」
-            const q = norm(f.querySelector('input').value.trim());
-            const hit = q ? cands.filter(x => norm(x.r.cells[0]).includes(q)) : cands;
-            list.innerHTML = hit.slice(0, PICK_MAX).map(x => `<button type="button" class="ex-mbtn" data-mrow="${x.i}">${esc(x.r.cells[0])}</button>`).join('')
-                + (hit.length > PICK_MAX ? `<small>還有 ${hit.length - PICK_MAX} 筆，請輸入更多字縮小範圍</small>` : '')
-                + (!hit.length ? '<small>找不到符合的名稱</small>' : '');
-        };
-        f.querySelector('input').addEventListener('input', draw);
-        draw();
-        anchor.after(f);
-        f.querySelector('input').focus();
-    }
-
-    async function submitAddForm(f) {
-        const date = f.querySelector('input, select').value;
-        const msg = f.querySelector('.ex-mform-msg');
-        if (date && date > todayStr()) { msg.hidden = false; msg.textContent = '日期不能在未來'; return; }
-        f.querySelectorAll('button').forEach(b => { b.disabled = true; });
-        const err = await manualApi.add(f._info, date);
-        if (err) {
-            f.querySelectorAll('button').forEach(b => { b.disabled = false; });
-            msg.hidden = false; msg.textContent = err;
-        }
-        // 成功時重新計算 → setData 會重開這個明細
-    }
-
-    async function deleteManual(ref) {
-        const it = manualApi.item(ref);
-        if (!it) return;
-        const day = Number.isFinite(it.time) ? fmtDate(it.time) : '沒有日期';
-        if (!confirm(`刪除這筆手動紀錄？\n「${it.label}」（${day}）`)) return;
-        await manualApi.remove(ref);
-    }
-
-    // 地點類成就的小地圖：地點範圍（圓圈或界線）＋在此的紀錄位置（最多 500 筆）
-    let dmap = null, dmapLayer = null;
-    // focus：[緯度, 經度]，有的話以該點為中心、縮放到 FOCUS_ZOOM，並打開該點的提示
-    const FOCUS_ZOOM = 10;
-    function drawDetailMap(geo, focus = null) {
-        const box = dmodal.querySelector('.ex-dmap');
-        const L = window.L;
-        if (!geo || !L) { box.hidden = true; return; }
-        box.hidden = false;
-        if (!dmap) {
-            dmap = L.map(box, { preferCanvas: true, scrollWheelZoom: true, attributionControl: true });
-            L.tileLayer(TILE.url, TILE.options).addTo(dmap);   // 圖磚設定在 js/tiles.js
-            dmapLayer = L.layerGroup().addTo(dmap);
-        }
-        dmapLayer.clearLayers();
-        const style = { color: '#ff4d1a', weight: 2, fillColor: '#ff4d1a', fillOpacity: 0.12 };
-        let bounds = null, focusMarker = null;
-        const extend = b => { bounds = bounds ? bounds.extend(b) : L.latLngBounds(b.getSouthWest(), b.getNorthEast()); };
-        (geo.points || []).forEach(([lat, lng]) => {
-            L.circle([lat, lng], { ...style, radius: geo.radius }).addTo(dmapLayer);
-            L.circleMarker([lat, lng], { radius: 3, color: '#ff4d1a', weight: 2, fillOpacity: 1 }).addTo(dmapLayer);
-            extend(L.latLng(lat, lng).toBounds(geo.radius * 2));
-        });
-        if (geo.shape) {
-            const g = L.geoJSON(geo.shape, { style }).addTo(dmapLayer);
-            extend(g.getBounds());
-        }
-        // 集點卡（百岳、鐵道）：每個點一個標記，已達成紅色、未達成灰色，滑鼠移上顯示名稱
-        if (geo.marks && geo.marks.length) {
-            const pts = [];
-            const ps = Object.values(POINT_STAMPS).find(p => dmodal._id && dmodal._id.startsWith(p.prefix));
-            [...geo.marks].sort((x, y) => x[3] - y[3]).forEach(([lat, lng, label, done, code]) => {
-                const isFocus = focus && Math.abs(focus[0] - lat) < 1e-6 && Math.abs(focus[1] - lng) < 1e-6;
-                const mk = L.circleMarker([lat, lng], isFocus
-                    ? { radius: 9, color: themeColor('--c-text-strong'), weight: 2.5, fillColor: done ? '#ff4d1a' : '#9ca3af', fillOpacity: 1 }
-                    : done
-                    ? { radius: 6, color: '#fff', weight: 1.5, fillColor: '#ff4d1a', fillOpacity: 1 }
-                    : { radius: 4, color: '#6b7280', weight: 1, fillColor: '#9ca3af', fillOpacity: 0.7 })
-                    .bindTooltip(`${esc(label)}${done ? `（已${ps ? ps.verb : '達成'}）` : ''}`).addTo(dmapLayer);
-                if (isFocus) focusMarker = mk;
-                // 點地圖上未到的點：最上方的「手動加入」改成帶入這一站
-                if (!done && code != null && manualApi) mk.on('click', () => { dmodal._pick = code; drawDetail(); });
-                // 對焦以本島與澎湖為準（金門、馬祖在更西邊，會把地圖拉得太遠；點位仍有畫出）
-                if (lng >= 119.3) pts.push([lat, lng]);
-            });
-            if (pts.length) extend(L.latLngBounds(pts));
-        }
-        (geo.photos || []).forEach(p => {
-            L.circleMarker(p, { radius: 4, color: '#fff', weight: 1, fillColor: '#2563eb', fillOpacity: 0.9 }).addTo(dmapLayer);
-        });
-        // 彈窗剛顯示時容器大小才確定，先更新尺寸再對焦
-        dmap.invalidateSize();
-        if (focus) {
-            dmap.setView(focus, FOCUS_ZOOM);
-            if (focusMarker) { focusMarker.bringToFront(); focusMarker.openTooltip(); }
-        } else if (bounds) dmap.fitBounds(bounds, { padding: [24, 24], maxZoom: 17 });
-    }
-
-    function closeDetail() {
-        dmodal.hidden = true;
-        dmodal._id = null;
-        // 地圖彈窗沒開著才解除捲動鎖定
-        if (!modal || modal.hidden) document.body.classList.remove('ex-modal-open');
-    }
-
-    // 捷運、輕軌格子的路線色：一條線單色、兩條線（轉乘站）斜線雙色、三條以上灰色
-    function lineStyle(c) {
-        if (!c.colors) return '';
-        const [c1, c2] = c.colors.length > 2 ? ['#8e9aa8', '#8e9aa8'] : [c.colors[0], c.colors[1] || c.colors[0]];
-        return ` style="--lc1:${c1};--lc2:${c2}"`;
-    }
-
-    // 集點卡：縣市制霸（依進度排序）；百岳、小百岳、鐵道各線車站（依編號／行車順序，點卡片看明細與地圖）
-    function conquerCard(a) {
-        const ps = POINT_STAMPS[a.group], peak = !!ps;
-        const cells = peak ? a.cells : [...a.cells].sort((x, y) => (y.done - x.done) || (y.progress / y.target - x.progress / x.target));
-        const cellHtml = c => peak
-            ? `<span class="ex-stamp-cell${c.done ? ' on' : ''}${c.tier ? ' g-' + c.tier : ''}${c.colors ? ' lined' : ''}"${lineStyle(c)} data-lat="${c.lat}" data-lng="${c.lng}" data-code="${c.code}" title="${c.ele != null ? `#${c.code} ${esc(c.name)}（${Number(c.ele).toLocaleString()} m）` : esc(c.name) + (c.grade ? `（${c.grade}站）` : '') + (c.lines ? `（${c.lines.join('、')}）` : '')}：${c.done ? (c.date ? fmtDate(c.date) + ' ' + ps.verb : `已${ps.verb}（時間不明）`) : '尚未' + ps.verb}">
-                <b>${esc(c.name)}</b><small>${c.done ? '✓' : '#' + c.code}</small></span>`
-            : `<span class="ex-stamp-cell${c.done ? ' on' : ''}"
-                title="${esc(c.name)}：${c.done ? fmtDate(c.date) + ' 制霸' : `${c.progress} / ${c.target} 鄉鎮`}">
-                <b>${esc(c.name)}</b><small>${c.done ? '✓' : `${c.progress}/${c.target}`}</small></span>`;
-        return `<div class="ex-badge ex-stamp${a.done ? ' done' : ''}${peak ? ' ex-stamp-peak clickable' : ''}"${peak ? ` data-id="${esc(a.id)}" role="button" tabindex="0" title="點擊看已${ps.verb}的${a.group === 'peak' ? '山' : '車站'}與地圖"` : ''}>
-            <div class="ex-stamp-head">${badgeSvg({ ...a, done: a.progress > 0 })}
-                <div><div class="ex-badge-name">${esc(a.name)}${a.tier ? `<span class="ex-tier t-${a.tier}">${TIER_LABEL[a.tier]}</span>` : ''}</div>
-                <div class="ex-badge-desc">${esc(a.desc)}</div>
-                <div class="ex-badge-prog"><span>${peak ? '已' + ps.verb : '已制霸'} ${progressText(a)}</span></div>
-                ${peak ? '<div class="ex-badge-more">📋 看明細與地圖</div>' : ''}</div>
-            </div>
-            <div class="ex-stamp-grid">${cells.map(cellHtml).join('')}</div>
-        </div>`;
-    }
-
-    // 節慶與民俗活動集章卡：像素場景（依 a.scene）＋蓋到的戳章（新到舊；年份型或地點型，戳章上中下的字由計算給）
-    function festivalCard(a) {
-        const other = a.kind === 'places' ? '其他地點' : '其他年份';
-        const stamps = a.cells.map(c => `<span class="ex-fest-stamp" style="--tilt:${stampTilt(c.label)}deg"
-            title="${esc(c.name || c.label + ' 年')}：${c.date ? fmtDate(c.date) : '時間不明'}${c.bottom === '✋ 手動' ? '（手動加入）' : ''}">
-            ${c.top ? `<small>${esc(c.top)}</small>` : ''}<b>${esc(c.label)}</b>${c.bottom ? `<small>${esc(c.bottom)}</small>` : ''}</span>`).join('');
-        return `<div class="ex-badge ex-fest done clickable" data-id="${esc(a.id)}" role="button" tabindex="0" title="${esc(a.desc)}
-（點擊看明細、手動加入${other}）">
-            <div class="ex-fest-scene">${sceneSvg(a.scene, 'ex-fest-svg')}
-                <div class="ex-fest-title"><b>${sceneEmoji(a.scene)} ${esc(a.name)}</b><span>${esc(a.summary)}</span></div>
-                <div class="ex-fest-stamps">${stamps}</div></div>
-            <div class="ex-badge-desc">${esc(a.desc)}</div>
-            <div class="ex-badge-more">📋 看明細・手動加入${other}</div>
-        </div>`;
-    }
+    const detail = createDetail({
+        loadDetail,
+        manual: manualApi,
+        getAchievement: id => state.data.achievements.find(x => x.id === id),
+        otherModalOpen: () => !!modal && !modal.hidden,
+    });
 
     // 切換主題：累積線、明細地圖標記用到主題色，重畫
     document.addEventListener('themechange', () => {
         if (!state.data) return;
         renderYearly();
-        if (dmodal && !dmodal.hidden && dmodal._data) drawDetailMap(dmodal._data.geo);
+        detail.redrawMap();
         // 迷霧地圖的 canvas 用到主題色：小地圖、放大彈窗都重畫
         const isvg = root.querySelector('#ex-map'), msvg = modal && modal.querySelector('svg');
         if (isvg && isvg._cv && isvg._canvas && !isvg._canvas.hidden) paintCanvas(isvg);
@@ -2164,16 +1745,13 @@ export function createExplore(root, { loadMap, loadDetail, manual: manualApi = n
         setData(stats) {
             state.data = stats;
             state.idx = buildIndex(stats);
-            detailCache.clear();
+            detail.reset();
             if (!built) { render(); built = true; }
             renderBadges();
             update();
             if (modal && !modal.hidden) openModal(true);
             // 明細開著（例如剛手動加入或刪除）：用新結果重開同一個明細
-            if (dmodal && !dmodal.hidden && dmodal._id) {
-                const keepScroll = dmodal.querySelector('.ex-dmodal-body').scrollTop;
-                openDetail(dmodal._id).then(() => { dmodal.querySelector('.ex-dmodal-body').scrollTop = keepScroll; });
-            }
+            detail.reopen();
         },
         jumpToGroup,
         showBadgeOverview,
