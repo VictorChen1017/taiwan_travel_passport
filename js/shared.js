@@ -3,7 +3,7 @@
 
 // 品牌字樣：分享圖（成就報表、旅行建議任務卡）的標題與頁尾、匯出檔名、足跡動畫浮水印與檔名都讀這裡
 // 手搓迷霧移植時只改這一行（移植說明 §7-3）
-export const BRAND = { name: '台灣旅遊護照', icon: '🛂' };
+export const BRAND = { name: '台灣旅遊護照', icon: '🛂', suggestIcon: '🎲' };   // suggestIcon：旅行建議面板標題的圖示（同側邊欄按鈕）
 
 // 成就等級色
 export const TIER_COLOR = { bronze: '#c27c4e', silver: '#8e9aa8', gold: '#e0a526', platinum: '#3fa7c2', legend: '#8b5cf6' };

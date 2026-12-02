@@ -554,7 +554,7 @@ if ($want('rail')) {
 
 // ======================================================================
 // suggest.json：旅行建議（鄉鎮相鄰表＋各鄉鎮裡的目標；SPEC §15.7「旅行建議」）
-// 目標讀已匯出的 achievements／peaks／rail.json（id、索引與前端一致），所以要在那三項之後
+// 目標讀已匯出的 achievements／peaks／rail.json、map_town.json（id、格子 code 與計算結果一致），所以要在那幾項之後
 // ======================================================================
 
 if ($want('suggest')) {
@@ -604,59 +604,88 @@ if ($want('suggest')) {
         $hints[$t][] = [$m[0], $from];
     }
 
-    // 目標：點位 → 所在鄉鎮（落在海上的取最近的鄉鎮）
+    // 目標：[kind, 名稱, 緯度, 經度, 對應, 附加]（格式同手搓迷霧 dashboard/explore_stats.php?type=suggest，兩邊的 js/suggest.js 才能相同）
+    //   對應＝集點卡格子 [[成就 id, 格子 code], …]（山、車站：一站可能在好幾張卡）或成就 id
+    //   kind：peak（附加＝海拔）、st、place（附加 true＝以村里判定，手動加入時只解鎖成就）、area（範圍跨多個鄉鎮）、fest（地點型附加＝活動名稱）
+    //   緯度經度：手動加入與 Google 地圖用。車站取第一個點位（多點車站的中心可能不在任何一點的判定半徑內）；以村里、範圍判定的取代表點 rep
     $ach = json_decode(file_get_contents(OUT . '/achievements.json'), true);
     $peaks = json_decode(file_get_contents(OUT . '/peaks.json'), true);
     $rail = json_decode(file_get_contents(OUT . '/rail.json'), true);
-    $pts = [];   // [目標, 緯度, 經度]
-    foreach ($peaks['lists'] as $l) foreach ($l['peaks'] as $p) $pts[] = [['peak', $l['id'], $p[0]], $p[2], $p[3]];
-    foreach ($rail['stations'] as $i => $s) foreach ($s['pts'] as $p) $pts[] = [['st', $i], $p[0], $p[1]];
-    $placeDefs = array_filter($ach['defs'], fn($d) => in_array($d['judge']['type'], ['radius', 'units', 'area'], true));
-    foreach ($placeDefs as $p) foreach ($p['judge']['points'] ?? [] as $q) $pts[] = [['place', $p['id']], $q[0], $q[1]];
-    foreach ($ach['defs'] as $f) {
-        $j = $f['judge'];
-        if ($j['type'] === 'festPlaces') foreach ($j['places'] as $q) $pts[] = [['fest', $f['id'], $q['code']], $q['lat'], $q['lng']];
-        elseif ($j['type'] === 'festYears') foreach ($j['points'] as $q) $pts[] = [['fest', $f['id']], $q[0], $q[1]];
-    }
     $targets = [];
     $seen = [];
-    $addT = function (string $t, array $g) use (&$targets, &$seen) {
-        $k = $t . json_encode($g);
+    $addT = function (string $town, array $t) use (&$targets, &$seen) {
+        $k = $town . '|' . $t[0] . '|' . json_encode($t[4]);
         if (isset($seen[$k])) return;
         $seen[$k] = true;
-        $targets[$t][] = $g;
+        $targets[$town][] = $t;
     };
-    foreach (array_chunk($pts, 500, true) as $chunk) {
-        $vals = implode(',', array_map(fn($i, $p) => sprintf('(%d,%F,%F)', $i, $p[1], $p[2]), array_keys($chunk), $chunk));
-        foreach ($pg->query("WITH p(i, lat, lng) AS (VALUES $vals)
-                             SELECT p.i, t.towncode FROM p CROSS JOIN LATERAL (
-                               SELECT towncode FROM towns ORDER BY geom <-> ST_SetSRID(ST_MakePoint(p.lng, p.lat), 4326) LIMIT 1) t") as $r) {
-            $addT($r['towncode'], $pts[(int)$r['i']][0]);
+    $items = [];   // [目標, [[緯度, 經度], …]]：點位 → 所在鄉鎮（落在海上的取最近的鄉鎮）
+    foreach ($peaks['lists'] as $l) {
+        foreach ($l['peaks'] as [$no, $name, $lat, $lng, $ele]) $items[] = [['peak', $name, $lat, $lng, [[$l['id'], $no]], round((float)$ele)], [[$lat, $lng]]];
+    }
+    // 車站：依車站索引排列；一站在好幾張卡時合成一個目標，對應列出每張卡的格子（格子 code＝卡片裡的第幾格，從 1 起）
+    $stCells = [];   // 車站索引 → [[卡片 id, 格子 code], …]
+    foreach ($rail['cards'] as $card) foreach ($card['cells'] as $k => $c) $stCells[$c['s']][] = [$card['id'], $k + 1];
+    ksort($stCells);
+    foreach ($stCells as $si => $cells) {
+        $s = $rail['stations'][$si];
+        $items[] = [['st', $s['name'], $s['pts'][0][0], $s['pts'][0][1], $cells], $s['pts']];
+    }
+    $unitDefs = $areaDefs = [];   // 以村里、範圍判定的地點：排在點位目標之後（同舊版順序）
+    foreach ($ach['defs'] as $d) {
+        $j = $d['judge'];
+        if ($j['type'] === 'radius') {
+            $items[] = [['place', $d['name'], $j['points'][0][0], $j['points'][0][1], $d['id']], $j['points']];
+        } elseif ($j['type'] === 'units') {
+            $unitDefs[] = $d;
+        } elseif ($j['type'] === 'area') {
+            $areaDefs[] = $d;
+        } elseif ($j['type'] === 'festPlaces') {
+            foreach ($j['places'] as $q) $items[] = [['fest', $q['name'], $q['lat'], $q['lng'], [[$d['id'], $q['code']]], $d['name']], [[$q['lat'], $q['lng']]]];
+        } elseif ($j['type'] === 'festYears') {
+            $items[] = [['fest', $d['name'], $j['points'][0][0], $j['points'][0][1], $d['id']], $j['points']];
         }
     }
-    // 以村里判定的地點：村里代碼前 8 碼；以範圍判定的（國家公園、保護區）：和範圍重疊 ≥ 0.05 km² 的鄉鎮
-    foreach ($placeDefs as $p) {
-        foreach ($p['judge']['villages'] ?? [] as $v) $addT(substr($v, 0, 8), ['place', $p['id']]);
-        if (isset($p['judge']['areas'])) {
-            $in = implode(',', array_map([$pg, 'quote'], $p['judge']['areas']));
-            foreach ($pg->query("SELECT DISTINCT t.towncode FROM towns t JOIN protected_areas a ON a.code IN ($in) AND a.geom && t.geom
-                                 WHERE ST_Area(ST_Intersection(a.geom, t.geom)::geography) >= 5e4") as $r) {
-                $addT($r['towncode'], ['area', $p['id']]);
-            }
+    $pts = [];
+    foreach ($items as $i => [, $list]) foreach ($list as [$lat, $lng]) $pts[] = sprintf('(%d,%F,%F)', $i, $lat, $lng);
+    foreach (array_chunk($pts, 500) as $chunk) {
+        foreach ($pg->query("WITH p(i, lat, lng) AS (VALUES " . implode(',', $chunk) . ")
+                             SELECT p.i, t.towncode FROM p CROSS JOIN LATERAL (
+                               SELECT towncode FROM towns ORDER BY geom <-> ST_SetSRID(ST_MakePoint(p.lng, p.lat), 4326) LIMIT 1) t") as $r) {
+            $addT($r['towncode'], $items[(int)$r['i']][0]);
+        }
+    }
+    // 以村里判定的地點：村里代碼前 8 碼就是鄉鎮
+    foreach ($unitDefs as $d) {
+        [$lat, $lng] = $d['rep'] ?? [null, null];
+        foreach ($d['judge']['villages'] as $v) $addT(substr($v, 0, 8), ['place', $d['name'], $lat, $lng, $d['id'], true]);
+    }
+    // 以範圍判定的（國家公園、保護區）：和範圍重疊 ≥ 0.05 km² 的鄉鎮
+    foreach ($areaDefs as $d) {
+        [$lat, $lng] = $d['rep'] ?? [null, null];
+        $in = implode(',', array_map([$pg, 'quote'], $d['judge']['areas']));
+        foreach ($pg->query("SELECT DISTINCT t.towncode FROM towns t JOIN protected_areas a ON a.code IN ($in) AND a.geom && t.geom
+                             WHERE ST_Area(ST_Intersection(a.geom, t.geom)::geography) >= 5e4") as $r) {
+            $addT($r['towncode'], ['area', $d['name'], $lat, $lng, $d['id']]);
         }
     }
     ksort($targets);
     printf("  有目標的鄉鎮 %d、目標 %d 筆\n", count($targets), array_sum(array_map('count', $targets)));
+    // 鄉鎮代表點（Google 地圖連結）：同迷霧地圖的補點代表點
+    $rep = [];
+    foreach (json_decode(file_get_contents(OUT . '/map_town.json'), true)['paths'] as $p) if (!empty($p['c'])) $rep[$p['code']] = $p['c'];
 
     write_json('suggest.json', [
         '_format' => [
             'neighbors' => '{towncode: {鄰居 towncode: 方式}}；b＝邊界相鄰、l＝隧道或橋、s＝船班、a＝航班（tools/config/suggest.php 修正後）',
             'hints' => '{towncode: [[方式, 起點說明]]}：只提示、不算鄰居的交通方式',
-            'targets' => '{towncode: [目標]}；[peak, 清單 id, 編號]／[st, 車站索引]／[place, 成就 id]／[area, 成就 id]（範圍判定，跨多個鄉鎮）／[fest, 成就 id]／[fest, 成就 id, 地點代號]',
+            'rep' => '{towncode: [緯度, 經度]}：鄉鎮代表點',
+            'targets' => '{towncode: [[kind, 名稱, 緯度, 經度, 對應, 附加]]}；kind：peak（附加＝海拔）、st、place（附加 true＝以村里判定，手動加入時只解鎖成就）、area（範圍跨多個鄉鎮）、fest（地點型附加＝活動名稱）；對應＝[[成就 id, 格子 code]] 或成就 id（同手搓迷霧 type=suggest）',
             'fixes' => '設定檔的修正（selftest 檢查有套用）',
         ],
         'neighbors' => $neighbors,
         'hints' => $hints,
+        'rep' => $rep,
         'targets' => $targets,
         'fixes' => ['add' => $fix['add'], 'remove' => $fix['remove']],
     ]);

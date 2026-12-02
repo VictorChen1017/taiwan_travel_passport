@@ -410,14 +410,21 @@ async function run() {
         return res(ok, miss.length ? miss.join('、') : `排除 ${sug.fixes.remove.length}、加入 ${sug.fixes.add.length} 筆都有套用`);
     });
     await check('旅行建議', '目標對應：玉山在信義或桃源、仁愛鄉有武嶺與 11 座百岳、每個車站都有鄉鎮', async () => {
-        const T = sug.targets, has = (t, g) => (T[t] || []).some(x => JSON.stringify(x) === JSON.stringify(g));
-        const yushan = has('10008120', ['peak', 'peaks_baiyue', 1]) || has('64000370', ['peak', 'peaks_baiyue', 1]);
+        // 目標：[kind, 名稱, 緯度, 經度, 對應, 附加]；對應＝[[成就 id, 格子 code]] 或成就 id（同手搓迷霧 type=suggest）
+        const T = sug.targets;
+        const cellIs = (g, id, code) => Array.isArray(g[4]) && g[4].some(([a, c]) => a === id && c === code);
+        const yushan = ['10008120', '64000370'].some(t => (T[t] || []).some(g => g[0] === 'peak' && cellIs(g, 'peaks_baiyue', 1)));
         const ren = T['10008130'] || [];
-        const renPeaks = ren.filter(g => g[0] === 'peak' && g[1] === 'peaks_baiyue').length;
+        const renPeaks = ren.filter(g => g[0] === 'peak' && g[4][0][0] === 'peaks_baiyue').length;
+        const wuling = ren.some(g => g[0] === 'place' && g[4] === 'peak_wuling');
+        // 每個在集點卡上的車站都有鄉鎮（一站在好幾張卡時合成一個目標）
         const rail = await fetch(DATA + 'rail.json').then(r => r.json());
-        const st = new Set(Object.values(T).flat().filter(g => g[0] === 'st').map(g => g[1]));
-        const ok = yushan && has('10008130', ['place', 'peak_wuling']) && renPeaks === 11 && st.size === rail.stations.length;
-        return res(ok, `玉山 ${yushan ? '有' : '沒有'}、仁愛鄉百岳 ${renPeaks} 座、車站 ${st.size}/${rail.stations.length}`);
+        const inCards = new Set(rail.cards.flatMap(c => c.cells.map(x => x.s)));
+        const stCells = new Set(Object.values(T).flat().filter(g => g[0] === 'st').flatMap(g => g[4].map(([id, code]) => `${id}#${code}`)));
+        const allCells = rail.cards.reduce((a, c) => a + c.cells.length, 0);
+        const reps = Object.keys(sug.rep || {}).length;
+        const ok = yushan && wuling && renPeaks === 11 && stCells.size === allCells && reps === BASE.town[1];
+        return res(ok, `玉山 ${yushan ? '有' : '沒有'}、武嶺 ${wuling ? '有' : '沒有'}、仁愛鄉百岳 ${renPeaks} 座、車站格子 ${stCells.size}/${allCells}（${inCards.size} 站）、鄉鎮代表點 ${reps}`);
     });
     await check('旅行建議', '候選：測試照片往外相鄰、還沒去過的鄉鎮數；去過的不會被抽到', async () => {
         const visited = new Set(base.towns.filter(t => t.unlocked).map(t => t.code));

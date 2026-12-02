@@ -325,7 +325,10 @@ photo_fog_static/
 │  ├─ theme.js     深淺色切換（head 同步載入）
 │  ├─ app.js       啟動、匯入、模式切換、成就目錄
 │  ├─ sources-panel.js  已匯入的資料來源面板（清單、納入計算、刪除、匯出；讀寫由 app.js 傳入的 store 負責，2026-12-02）
-│  ├─ explore.js   成就頁 UI（改寫自原 explore.js）：探索率、迷霧地圖、播放動畫、明細；成就區的事件
+│  ├─ explore.js   成就頁 UI（改寫自原 explore.js）：探索率、最近解鎖、每年新解鎖、明細；成就區的事件
+│  ├─ fogmap.js    迷霧地圖：小地圖、放大彈窗（縮放、地區、河川、上色切換）、泡泡、地圖補點（2026-12-02 從 explore.js 拆出）
+│  ├─ playback.js  放大彈窗的播放動畫與匯出影片（2026-12-02 從 explore.js 拆出；影片做法見 video.js）
+│  ├─ format.js    日期、數字格式、HTML 跳脫（畫面共用）
 │  ├─ cards/       成就卡片渲染器（2026-12-02）：index.js（依卡片樣式選渲染器、組成各大類段落與進度環）、badge.js、stamp.js（集點卡）、festival.js（集章卡）、common.js；只讀計算結果、回傳 HTML
 │  ├─ detail.js    成就明細彈窗（表格、小地圖、手動紀錄的加入與刪除；2026-12-02 從 explore.js 拆出）
 │  ├─ manual-form.js  「我去過」加入表單、集點卡搜尋選單、刪除確認（讀寫透過傳入的 manual 介面）
@@ -615,7 +618,7 @@ photo_fog_static/
     - 金門烏坵鄉：只有軍方運補船（臺中港），一般人要申請 → 不加鄰居，抽不到；北方三島、龜山島、東沙屬本島鄉鎮，不另外處理
   - `hint`：只提示、不算鄰居的交通方式，每筆 `[鄉鎮代碼, 方式, 起點說明]`（例：`['望安', 'air', '高雄小港機場']`，望安 ↔ 小港航班還在飛但不計入鄰居）。起點只是文字，不必對應鄉鎮代碼
   - 匯出時先算邊界相鄰，再套 `add`、`remove`（兩邊都改，順序不影響結果）；selftest 檢查 `remove` 的每一對原本確實相鄰、`add` 的每一對原本不相鄰（代碼打錯會被抓到）
-- `targets`：每個鄉鎮裡的目標 `{towncode: [[種類, id]…]}`
+- `targets`：每個鄉鎮裡的目標 `{towncode: [[種類, 名稱, 緯度, 經度, 對應, 附加]…]}`；對應＝集點卡格子 `[[成就 id, 格子 code]]` 或成就 id（2026-12-02 起和手搓迷霧 `type=suggest` 同格式，兩邊 `js/suggest.js` 相同）；另有 `rep`（鄉鎮代表點）
   - 百岳、小百岳、車站：點位落在哪個鄉鎮（車站有多點時取全部點位涵蓋的鄉鎮）
   - 地點類成就：`points` 取中心點所在鄉鎮；`villages` 取村里代碼前 8 碼；`areas`（國家公園、保護區）取相交的鄉鎮（範圍大的會出現在很多鄉鎮，卡片上歸在「範圍內」一組，不算主要目標）
   - 節慶集章卡的地點同 `points`
@@ -656,7 +659,7 @@ photo_fog_static/
 
 **實作（2026-11-27）**
 
-- 檔案：`tools/config/suggest.php`（相鄰修正）、`tools/export_static.php` 的 `suggest` 項目（`php tools/export_static.php suggest`，要在 achievements／peaks／rail 之後；`suggest.json` 和 `map_water.json` 一樣不更新版本號）、`js/suggest.js`（計算、面板、任務卡圖片）、`css/suggest.css`；`js/report.js` 匯出 `Painter`、`themeColors`、`deliverFile` 共用
+- 檔案：`tools/config/suggest.php`（相鄰修正）、`tools/export_static.php` 的 `suggest` 項目（`php tools/export_static.php suggest`，要在 achievements／peaks／rail 之後；`suggest.json` 和 `map_water.json` 一樣不更新版本號）、`js/suggest.js`（計算、面板、任務卡圖片；資料由 `loadSuggest`、`loadMap` 傳入，和手搓迷霧共用同一份）、`css/suggest.css`；`js/report.js` 匯出 `Painter`、`themeColors`、`deliverFile` 共用
 - 匯出結果：邊界相鄰 960 對（共用邊長 > 1 公尺），修正後 957 對；匯出時發現旗津 ↔ 前鎮、白沙 ↔ 西嶼、湖西 ↔ 白沙在圖資上本來就相接，不必 `add`；旗津 ↔ 鼓山也相接（隔著港口），`add` 成 `sea` 改方式。點位落在海上（車站、燈塔）取最近的鄉鎮；國家公園、保護區取重疊 ≥ 0.05 km² 的鄉鎮。gzip 約 10 KB
 - 任務卡「怎麼去」：所有相鄰鄉鎮依陸路／搭船／搭飛機分組（去過的打 ✓），再加上 `hint`；標題下一行「相鄰：你去過的…」
 - 目標狀態取自計算結果（集點卡格子、成就）；車站沒在任何集點卡的不列；節慶「每年一個章」的列出但不能手動加入（要選年份，到成就明細加）

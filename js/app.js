@@ -590,7 +590,7 @@ async function openReport() {
 async function openSuggest() {
     if (!app.explore || !app.explore.data()) await compute({ show: false });
     if (!app.explore || !app.explore.data()) return;
-    if (!app.suggest) app.suggest = createSuggest({ getStats: () => app.explore.data(), loadData, addManual });
+    if (!app.suggest) app.suggest = createSuggest({ getStats: () => app.explore.data(), loadSuggest: () => loadData('suggest.json'), loadMap, addManual });
     app.suggest.open();
 }
 

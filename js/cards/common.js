@@ -4,10 +4,7 @@
 import { ICONS, shapeOf, badgeColors } from '../shared.js';
 import { POINT_STAMPS } from '../consts.js';
 
-const pad = n => String(n).padStart(2, '0');
-// 紀錄的 time 是「當地時鐘時間當成 UTC」，一律用 getUTC*
-export const fmtDate = t => { if (!t) return '—'; const d = new Date(t * 1000); return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`; };
-export const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+export { fmtDate, esc } from '../format.js';
 
 /** 明細 id 是集點卡（百岳、鐵道）的 */
 export const isPointDetail = id => Object.values(POINT_STAMPS).some(p => id.startsWith(p.prefix));

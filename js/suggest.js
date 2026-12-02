@@ -1,7 +1,11 @@
-// 旅行建議（docs/SPEC.md §15.7「旅行建議」）：從去過的鄉鎮往外，隨機抽一個相鄰、還沒去過的鄉鎮，
+// 旅行建議（護照 docs/SPEC.md §15.7、手搓迷霧 ROADMAP 7d）：從去過的鄉鎮往外，隨機抽一個相鄰、還沒去過的鄉鎮，
 // 列出去那裡可以解鎖的目標（百岳、小百岳、車站、景點、節慶）與解鎖後的連帶進度，做成一張「探索任務卡」
 //
-// 資料：data/suggest.json（鄉鎮相鄰表、各鄉鎮的目標；tools/export_static.php 匯出）＋ map_town.json、achievements.json、rail.json
+// 台灣旅遊護照與手搓迷霧共用這一份（移植說明 §7-2；改了就整份複製到另一邊）。資料都從外面傳入：
+// - loadSuggest()：相鄰表、鄉鎮代表點（rep）、各鄉鎮的目標（targets，直接對應計算結果的成就 id 與集點卡格子 code）
+//   護照讀靜態的 data/suggest.json（tools/export_static.php 匯出）；手搓迷霧讀後端 dashboard/explore_stats.php?type=suggest
+// - loadMap('town')：迷霧地圖的鄉鎮圖（護照 data/map_town.json；手搓迷霧 data/fogmap/map_town.json）
+// - 品牌字樣讀 shared.js 的 BRAND
 // 記憶：localStorage fog-suggest（目前這張卡的鄉鎮、是否納入去過的鄉鎮）、fog-suggest-wish（想去清單）
 // 抽中的鄉鎮會一直沿用（下次打開還是同一張），按「換一個」才重抽
 
@@ -62,71 +66,56 @@ export function candidatesOf(visited, neighbors, { unfinished = null, countyOf =
     return { list: [...out].sort(), fallback };
 }
 
-/** 整理計算結果與靜態資料，方便查目標狀態 */
+/** 整理計算結果，方便查目標狀態（目標本身在 loadSuggest 的 targets 裡） */
 function indexOf(stats, data) {
     const town = new Map(stats.towns.map(t => [t.code, t]));
     const county = new Map(stats.counties.map(c => [c.code, c]));
     const ach = new Map(stats.achievements.map(a => [a.id, a]));
-    // 車站索引 → 它所在的集點卡格子（一站可能在好幾張卡）
-    const stCells = new Map();
-    for (const a of stats.achievements) {
-        if (!a.cells) continue;
-        for (const c of a.cells) {
-            if (c.st === undefined) continue;
-            if (!stCells.has(c.st)) stCells.set(c.st, []);
-            stCells.get(c.st).push({ a, c });
-        }
-    }
-    // 成就定義（achievements.json 的 defs）：地點類與節慶，判定參數在 judge
-    const defs = data.achievements.defs;
-    const placeDef = new Map(defs.filter(d => ['radius', 'units', 'area'].includes(d.judge.type)).map(p => [p.id, p]));
-    const festDef = new Map(defs.filter(d => d.group === 'festival').map(f => [f.id, f]));
-    const rep = new Map(data.mapTown.paths.map(p => [p.code, p.c || null]));
-    return { town, county, ach, stCells, placeDef, festDef, rep };
+    const rep = new Map(Object.entries(data.suggest.rep || {}));
+    return { town, county, ach, rep };
 }
 
 /**
- * 一個鄉鎮裡的目標
+ * 一個鄉鎮裡的目標（targets 的每一筆：[kind, 名稱, 緯度, 經度, 對應, 附加]）
  * @returns [{ kind, key, name, sub, done, lat, lng, add（手動加入的資料，不能加時為 null）, cards: [成就 id] }]
  */
 function targetsOf(code, ix, data) {
     const out = [], seen = new Set();
     for (const g of data.suggest.targets[code] || []) {
-        const key = g.join('|');
+        const key = JSON.stringify(g);
         if (seen.has(key)) continue;
         seen.add(key);
-        const [kind, id, sub] = g;
+        const [kind, name, lat, lng, ref, extra] = g;
+        // 集點卡格子：[[成就 id, 格子 code], …] → 找得到的格子
+        const cellsOf = () => (Array.isArray(ref) ? ref : []).map(([id, cc]) => {
+            const a = ix.ach.get(id), c = a?.cells?.find(x => x.code === cc);
+            return c ? { a, c } : null;
+        }).filter(Boolean);
         if (kind === 'peak') {
-            const a = ix.ach.get(id), c = a?.cells?.find(x => x.code === sub);
-            if (!c) continue;
-            out.push({ kind, key, name: c.name, sub: `${a.name}・${Math.round(c.ele).toLocaleString()} m`, done: c.done, lat: c.lat, lng: c.lng,
-                       add: { target: `${id}#${sub}`, label: c.name, lat: c.lat, lng: c.lng, area: false }, cards: [id] });
+            const [r] = cellsOf();
+            if (!r) continue;
+            out.push({ kind, key, name: r.c.name, sub: `${r.a.name}・${Math.round(extra || r.c.ele || 0).toLocaleString()} m`, done: r.c.done, lat, lng,
+                       add: { target: `${r.a.id}#${r.c.code}`, label: r.c.name, lat, lng, area: false }, cards: [r.a.id] });
         } else if (kind === 'st') {
-            const refs = ix.stCells.get(id), s = data.rail.stations[id];
-            if (!refs || !s) continue;   // 不在任何集點卡（略過的站）
-            const p0 = s.pts[0];
-            out.push({ kind, key, name: s.name, sub: [...new Set(refs.map(r => r.a.name))].join('、'), done: refs.some(r => r.c.done),
-                       lat: s.lat, lng: s.lng,
-                       add: { target: `${refs[0].a.id}#${refs[0].c.code}`, label: s.name, lat: p0[0], lng: p0[1], area: false },
+            const refs = cellsOf();
+            if (!refs.length) continue;
+            out.push({ kind, key, name, sub: [...new Set(refs.map(r => r.a.name))].join('、'), done: refs.some(r => r.c.done), lat, lng,
+                       add: { target: `${refs[0].a.id}#${refs[0].c.code}`, label: name, lat, lng, area: false },
                        cards: [...new Set(refs.map(r => r.a.id))] });
         } else if (kind === 'place' || kind === 'area') {
-            const a = ix.ach.get(id), p = ix.placeDef.get(id);
-            if (!a || !p) continue;
-            const pts = p.judge.points;
-            const at = pts ? pts[0] : p.rep;
-            out.push({ kind, key, name: a.name, sub: a.section || '', done: a.done, lat: at?.[0], lng: at?.[1],
-                       add: at ? { target: id, label: a.name, lat: at[0], lng: at[1], area: !pts } : null, cards: [] });
+            const a = ix.ach.get(ref);
+            if (!a) continue;
+            const has = Number.isFinite(lat) && Number.isFinite(lng);
+            out.push({ kind, key, name: a.name, sub: a.section || '', done: a.done, lat, lng,
+                       add: has ? { target: ref, label: a.name, lat, lng, area: kind === 'area' || extra === true } : null, cards: [] });
         } else if (kind === 'fest') {
-            const f = ix.festDef.get(id), a = ix.ach.get(id);
-            if (!f) continue;
-            if (sub) {
-                const pl = f.judge.places.find(x => x.code === sub);
-                if (!pl) continue;
-                out.push({ kind, key, name: pl.name, sub: f.name, done: !!a?.cells?.some(c => c.code === sub), lat: pl.lat, lng: pl.lng, add: null, cards: [] });
+            if (Array.isArray(ref)) {
+                const [[id, pc]] = ref, a = ix.ach.get(id);
+                out.push({ kind, key, name, sub: extra || a?.name || '', done: !!a?.cells?.some(c => c.code === pc), lat, lng, add: null, cards: [] });
             } else {
-                const pt = f.judge.points[0];
-                out.push({ kind, key, name: f.name, sub: a ? `活動期間有足跡，每年一個章（已去過 ${a.cells.length} 年）` : '活動期間有足跡，每年一個章',
-                           done: false, lat: pt[0], lng: pt[1], add: null, cards: [] });
+                const a = ix.ach.get(ref);
+                out.push({ kind, key, name: a?.name || name, sub: a ? `活動期間有足跡，每年一個章（已去過 ${a.cells?.length || 0} 年）` : '活動期間有足跡，每年一個章',
+                           done: false, lat, lng, add: null, cards: [] });
             }
         }
     }
@@ -286,10 +275,11 @@ function renderCard(env) {
 
 /**
  * @param getStats  () => 目前的計算結果
- * @param loadData  name => Promise<JSON>（data/ 底下的檔案）
+ * @param loadSuggest () => Promise<JSON>（相鄰表、代表點、目標）
+ * @param loadMap   level => Promise<JSON>（迷霧地圖 map_*.json）
  * @param addManual (info, date) => Promise<錯誤訊息或 null>（同成就明細的「＋ 我去過」，會重新計算）
  */
-export function createSuggest({ getStats, loadData, addManual }) {
+export function createSuggest({ getStats, loadSuggest, loadMap, addManual }) {
     let modal = null, data = null, loading = null;
     const pref = { town: null, unfinished: false, ...readJson(PREF_KEY, {}) };
     let wish = readJson(WISH_KEY, []);
@@ -302,8 +292,8 @@ export function createSuggest({ getStats, loadData, addManual }) {
 
     function ensureData() {
         if (!loading) {
-            loading = Promise.all(['suggest.json', 'map_town.json', 'achievements.json', 'rail.json'].map(loadData))
-                .then(([suggest, mapTown, achievements, rail]) => { data = { suggest, mapTown, achievements, rail }; })
+            loading = Promise.all([loadSuggest(), loadMap('town')])
+                .then(([suggest, mapTown]) => { data = { suggest, mapTown }; })
                 .catch(e => { loading = null; throw e; });
         }
         return loading;
@@ -316,7 +306,7 @@ export function createSuggest({ getStats, loadData, addManual }) {
         modal.innerHTML = `
             <div class="rp-box sg-box" role="dialog" aria-modal="true" aria-labelledby="sg-title">
                 <div class="rp-head">
-                    <span id="sg-title" class="rp-title">🎲 旅行建議</span>
+                    <span id="sg-title" class="rp-title">${BRAND.suggestIcon} 旅行建議</span>
                     <span class="rp-hint">從你去過的鄉鎮往外，隨機抽一個相鄰、還沒去過的鄉鎮</span>
                     <button type="button" class="rp-x" data-act="close" title="關閉（Esc）">✕</button>
                 </div>
