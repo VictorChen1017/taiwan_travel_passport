@@ -38,6 +38,46 @@ return [
     ],
 
     // ------------------------------------------------------------------
+    // 文案：程式固定產生的成就（里程碑、制霸、四極全制霸、旅行）與集點卡的名稱、說明、圖示、等級
+    // 畫面、分享報表、手搓迷霧後端都讀這裡，改文案只改這裡（移植說明 §7-1 第一階段）
+    // 文字裡的 {代號} 由程式填入；數字會加千分位
+    //   {target} 門檻（達成要幾個）  {count} 達成天數  {max} 最多的數量  {date} 日期  {year} 年份  {place} 地名
+    // ------------------------------------------------------------------
+    // 里程碑三層：每個門檻一個（target＝門檻），最後加一個「全制霸」（target＝實際總數，等級固定傳奇）
+    'milestone_units' => [
+        'county' => ['section' => '縣市', 'icon' => 'compass', 'name' => '縣市 {target}', 'desc' => '踏足 {target} 個縣市',
+                     'all_name' => '全台足跡', 'all_desc' => '踏足全部 {target} 個縣市'],
+        'town' => ['section' => '鄉鎮', 'icon' => 'flag', 'name' => '鄉鎮 {target}', 'desc' => '解鎖 {target} 個鄉鎮市區',
+                   'all_name' => '鄉鎮全制霸', 'all_desc' => '解鎖全部 {target} 個鄉鎮市區'],
+        'village' => ['section' => '村里', 'icon' => 'home', 'name' => '村里 {target}', 'desc' => '解鎖 {target} 個村里',
+                      'all_name' => '村里全制霸', 'all_desc' => '解鎖全部 {target} 個村里'],
+    ],
+    // 固定成就：id 一經使用就不要改；note＝明細的補充說明（沒有資料時不顯示）
+    'fixed' => [
+        ['id' => 'first', 'group' => 'milestone', 'section' => '縣市', 'name' => '初次踏足', 'desc' => '第一筆落在台灣鄉鎮內的足跡',
+         'icon' => 'pin', 'tier' => 'bronze'],
+        ['id' => 'conquer', 'group' => 'conquer', 'name' => '縣市制霸', 'desc' => '縣市內所有鄉鎮市區都解鎖（集點卡）',
+         'icon' => 'crown', 'tier' => 'gold'],
+        ['id' => 'six_visit', 'group' => 'conquer', 'name' => '六都踏足', 'desc' => '六個直轄市都留下足跡', 'icon' => 'city', 'tier' => 'silver'],
+        ['id' => 'six_conquer', 'group' => 'conquer', 'name' => '六都制霸', 'desc' => '六都所有區都解鎖', 'icon' => 'city', 'tier' => 'legend'],
+        ['id' => 'pole_all', 'group' => 'pole', 'name' => '四極全制霸', 'desc' => '本島東西南北四個極點都去過', 'icon' => 'star', 'tier' => 'legend'],
+        ['id' => 'road_trip', 'group' => 'travel', 'name' => '公路旅行', 'desc' => '單日跨 {target} 個縣市', 'icon' => 'car', 'tier' => 'silver',
+         'note' => '共 {count} 天達成；最多：{date} 單日 {max} 個縣市'],
+        ['id' => 'multi_town', 'group' => 'travel', 'name' => '一日多鄉', 'desc' => '單日走過 {target} 個鄉鎮市區', 'icon' => 'car', 'tier' => 'bronze',
+         'note' => '共 {count} 天達成；最多：{date} 單日 {max} 個鄉鎮'],
+        ['id' => 'annual', 'group' => 'travel', 'name' => '年度探險家', 'desc' => '單一年度新解鎖 {target} 個村里', 'icon' => 'calendar', 'tier' => 'gold',
+         'note' => '最多：{year} 年新解鎖 {max} 個村里'],
+        ['id' => 'regular', 'group' => 'travel', 'name' => '老地方', 'desc' => '同一個村里累積 {target} 張照片', 'icon' => 'heart', 'tier' => 'silver',
+         'note' => '最多：{place} {max} 張'],
+    ],
+    // 集點卡的圖示與路線制霸：百岳、鐵道的名稱與說明在 peaks.php、rail_lines.php
+    'cards' => [
+        'peak' => ['icon' => 'mountain'],
+        'rail' => ['icon' => 'train'],
+        'rail_part' => ['section' => '路線制霸', 'icon' => 'flag', 'desc' => '{target} 站全部到過'],
+    ],
+
+    // ------------------------------------------------------------------
     // 極點：本島四極（四極全制霸只看這四個）＋特殊地理點
     // ------------------------------------------------------------------
     'poles' => [
@@ -276,6 +316,7 @@ return [
     //   kind             years：每年一個章（活動期間）；places：每個地點一個章（不限時間）
     //   scene            成就頁與分享圖片的像素場景（js/scenes.js 的 SCENES；新的卡片要另外畫一張）
     //   戳章上的字：years 上方是 stamp_top（可省略）、中間是年份；places 上方是地區、中間是簡稱；手動加入的下方加「✋ 手動」
+    //   summary          成就卡上的摘要；{count} 蓋到的章數、{total} 地點數（省略時 years 用「已去過 {count} 年」、places 用「已蓋 {count} / {total} 個章」）
     //
     // years：每年一格的年份集點卡
     //   points + radius  座標與半徑（公尺）
@@ -288,7 +329,7 @@ return [
         [
             'id' => 'fest_xmas_ntpc', 'kind' => 'years', 'name' => '新北撒旦城', 'tier' => 'gold', 'icon' => 'tree',
             'desc' => '新北歡樂耶誕城期間 18:00–22:00 在板橋車站 300 公尺內有足跡',
-            'scene' => 'xmas', 'stamp_top' => '耶誕城',
+            'scene' => 'xmas', 'stamp_top' => '耶誕城', 'summary' => '已去過 {count} 年',
             'points' => [[25.014228, 121.464227]],   // 臺鐵板橋站（data/rail.json）；市民廣場約在南方 200 公尺
             'radius' => 300,
             'hours' => [18, 22],
@@ -320,7 +361,7 @@ return [
         [
             'id' => 'fest_yuelao', 'kind' => 'places', 'name' => '月老巡禮', 'tier' => 'gold', 'icon' => 'heart',
             'desc' => '全台 13 間知名月老廟 50 公尺內有足跡，每間一個章',
-            'scene' => 'yuelao',
+            'scene' => 'yuelao', 'summary' => '已參拜 {count} / {total} 間',
             'radius' => 50,
             'places' => [   // [代號, 名稱, 地區, 戳章簡稱, 緯度, 經度]
                 ['xiahai', '台北霞海城隍廟', '台北', '霞海', 25.055618, 121.510276],

@@ -181,26 +181,32 @@ export function compute(R, S, opts = {}) {
         achievements.push({ id, group, name, desc, icon, tier, progress: Math.min(progress, target), target,
                             done: progress >= target, date: progress >= target ? date : null, ...extra });
     };
+    // 文案模板（tools/config/achievements.php 的 milestone_units、fixed、cards）：{代號} 換成值，數字加千分位
+    const fill = (tpl, v) => tpl.replace(/\{(\w+)\}/g, (m, k) => v[k] === undefined ? m : typeof v[k] === 'number' ? fmtInt(v[k]) : v[k]);
+    const fixedDefs = new Map(cfg.fixed.map(d => [d.id, d]));
+    // 固定成就：名稱、說明、圖示、等級、分區、補充說明都來自定義；noteVars 為 null 時補充說明為 null（沒有資料）
+    const addFixed = (id, progress, target, date, extra = {}, noteVars = null) => {
+        const d = fixedDefs.get(id);
+        const ex = { ...(d.section ? { section: d.section } : {}), ...extra };
+        if (d.note) ex.note = noteVars ? fill(d.note, { target, ...noteVars }) : null;
+        add(id, d.group, d.name, fill(d.desc, { target }), d.icon, d.tier, progress, target, date, ex);
+    };
     const firstsOf = items => items.map(x => x.first).filter(v => v !== null).sort((a, b) => a - b);
     const nth = (f, k) => f.length >= k ? f[k - 1] : null;
     const townFirsts = firstsOf(towns), villFirsts = firstsOf(villages), countyFirsts = firstsOf(counties);
 
     // 里程碑
-    add('first', 'milestone', '初次踏足', '第一筆落在台灣鄉鎮內的足跡', 'pin', 'bronze',
-        townFirsts.length, 1, nth(townFirsts, 1), { section: '縣市' });
-    const msDefs = {
-        county: ['縣市', countyFirsts, counties.length, 'compass', '踏足 %s 個縣市', '全台足跡', '踏足全部 %s 個縣市'],
-        town: ['鄉鎮', townFirsts, towns.length, 'flag', '解鎖 %s 個鄉鎮市區', '鄉鎮全制霸', '解鎖全部 %s 個鄉鎮市區'],
-        village: ['村里', villFirsts, nv, 'home', '解鎖 %s 個村里', '村里全制霸', '解鎖全部 %s 個村里'],
-    };
-    for (const [k, [label, firsts, total, icon, descFmt, allName, allDescFmt]] of Object.entries(msDefs)) {
+    addFixed('first', townFirsts.length, 1, nth(townFirsts, 1));
+    const msUnits = { county: [countyFirsts, counties.length], town: [townFirsts, towns.length], village: [villFirsts, nv] };
+    for (const [k, [firsts, total]] of Object.entries(msUnits)) {
+        const u = cfg.milestone_units[k];
         for (const [m, tier] of cfg.milestones[k]) {
             if (m >= total) continue;
-            add(`${k}_${m}`, 'milestone', `${label} ${fmtInt(m)}`, descFmt.replace('%s', fmtInt(m)), icon, tier,
-                firsts.length, m, nth(firsts, m), { section: label });
+            add(`${k}_${m}`, 'milestone', fill(u.name, { target: m }), fill(u.desc, { target: m }), u.icon, tier,
+                firsts.length, m, nth(firsts, m), { section: u.section });
         }
-        add(`${k}_all`, 'milestone', allName, allDescFmt.replace('%s', fmtInt(total)), icon, 'legend',
-            firsts.length, total, nth(firsts, total), { section: label });
+        add(`${k}_all`, 'milestone', u.all_name, fill(u.all_desc, { target: total }), u.icon, 'legend',
+            firsts.length, total, nth(firsts, total), { section: u.section });
     }
 
     // 制霸：縣市內所有鄉鎮都解鎖；日期＝最後一個鄉鎮的首次解鎖日
@@ -212,14 +218,11 @@ export function compute(R, S, opts = {}) {
     });
     const conquered = conquer.filter(x => x.done);
     const conquerDates = conquered.map(x => x.date).filter(v => v !== null).sort((a, b) => a - b);
-    add('conquer', 'conquer', '縣市制霸', '縣市內所有鄉鎮市區都解鎖（集點卡）', 'crown', 'gold',
-        conquered.length, conquer.length, conquerDates.length ? conquerDates[conquerDates.length - 1] : null, { cells: conquer });
+    addFixed('conquer', conquered.length, conquer.length, conquerDates.length ? conquerDates[conquerDates.length - 1] : null, { cells: conquer });
     const sixC = counties.filter(c => SIX.includes(c.code));
-    add('six_visit', 'conquer', '六都踏足', '六個直轄市都留下足跡', 'city', 'silver',
-        sixC.filter(c => c.unlocked).length, 6, maxOrNull(sixC.map(c => c.first)));
+    addFixed('six_visit', sixC.filter(c => c.unlocked).length, 6, maxOrNull(sixC.map(c => c.first)));
     const sixConq = conquer.filter(x => SIX.includes(x.code));
-    add('six_conquer', 'conquer', '六都制霸', '六都所有區都解鎖', 'city', 'legend',
-        sixConq.filter(x => x.done).length, 6, maxOrNull(sixConq.map(x => x.date)));
+    addFixed('six_conquer', sixConq.filter(x => x.done).length, 6, maxOrNull(sixConq.map(x => x.date)));
 
     // 半徑判定：回傳 [筆數, 首次時間]
     const radiusStat = (points, r) => {
@@ -246,7 +249,7 @@ export function compute(R, S, opts = {}) {
         });
         peakCells[l.id] = cells;
         const doneDates = cells.filter(c => c.done).map(c => c.date);
-        add(l.id, 'peak', l.name, l.desc, 'mountain', l.tier, doneDates.length, cells.length, maxOrNull(doneDates),
+        add(l.id, 'peak', l.name, l.desc, cfg.cards.peak.icon, l.tier, doneDates.length, cells.length, maxOrNull(doneDates),
             { cells, detail: true });
     }
 
@@ -267,12 +270,13 @@ export function compute(R, S, opts = {}) {
             const lc = p.cells.map(k => cells[k]);
             railCells[p.id] = lc;
             const ld = lc.filter(c => c.done).map(c => c.date);
-            add(p.id, card.group, p.name, `${lc.length} 站全部到過`, 'flag', '', ld.length, lc.length, maxOrNull(ld),
-                { section: '路線制霸', detail: true });
+            const rp = cfg.cards.rail_part;
+            add(p.id, card.group, p.name, fill(rp.desc, { target: lc.length }), rp.icon, '', ld.length, lc.length, maxOrNull(ld),
+                { section: rp.section, detail: true });
         }
         railCells[card.id] = cells;
         const dd = cells.filter(c => c.done).map(c => c.date);
-        add(card.id, card.group, card.name, card.desc, 'train', '', dd.length, cells.length, maxOrNull(dd),
+        add(card.id, card.group, card.name, card.desc, cfg.cards.rail.icon, '', dd.length, cells.length, maxOrNull(dd),
             { section: card.section, cells, detail: true });
     }
 
@@ -320,8 +324,7 @@ export function compute(R, S, opts = {}) {
         if (p.four) fourDates.push(cnt > 0 ? first : null);
         add(p.id, p.group, p.name, p.desc, p.icon, p.tier, cnt > 0 ? 1 : 0, 1, first, { section: p.section, detail: true });
         if (p.four && fourDates.length === fourTotal) {
-            add('pole_all', 'pole', '四極全制霸', '本島東西南北四個極點都去過', 'star', 'legend',
-                fourDates.filter(v => v !== null).length, fourTotal, maxOrNull(fourDates), { section: p.section });
+            addFixed('pole_all', fourDates.filter(v => v !== null).length, fourTotal, maxOrNull(fourDates), { section: p.section });
         }
     }
 
@@ -334,7 +337,7 @@ export function compute(R, S, opts = {}) {
         const cells = f.kind === 'places' ? festPlaces(f, T, pts, manualOf) : festYears(f, R, T, now, pts, manualPlace.get(f.id), manualOf);
         festCells[f.id] = cells;
         if (!cells.length) continue;
-        const summary = f.kind === 'places' ? `已參拜 ${cells.length} / ${f.places.length} 間` : `已去過 ${cells.length} 年`;
+        const summary = fill(f.summary, { count: cells.length, total: f.places ? f.places.length : 0 });
         const dates = cells.map(c => c.date).filter(t => t !== null);
         add(f.id, 'festival', f.name, f.desc, f.icon, f.tier, 1, 1, dates.length ? Math.min(...dates) : null,   // 日期＝第一個章
             { cells, detail: true, scene: f.scene, kind: f.kind, summary });
@@ -366,11 +369,11 @@ export function compute(R, S, opts = {}) {
         return [max, date, bestDay, count];
     };
     const [maxC, dateC, dayC, cntC] = dayBest('counties', tr.road_trip_counties);
-    add('road_trip', 'travel', '公路旅行', `單日跨 ${tr.road_trip_counties} 個縣市`, 'car', 'silver', maxC, tr.road_trip_counties, dateC,
-        { detail: true, note: dayC !== null ? `共 ${cntC} 天達成；最多：${ymd(dayC)} 單日 ${maxC} 個縣市` : null });
+    addFixed('road_trip', maxC, tr.road_trip_counties, dateC, { detail: true },
+        dayC !== null ? { count: cntC, date: ymd(dayC), max: maxC } : null);
     const [maxT, dateT, dayT, cntT] = dayBest('towns', tr.multi_town_towns);
-    add('multi_town', 'travel', '一日多鄉', `單日走過 ${tr.multi_town_towns} 個鄉鎮市區`, 'car', 'bronze', maxT, tr.multi_town_towns, dateT,
-        { detail: true, note: dayT !== null ? `共 ${cntT} 天達成；最多：${ymd(dayT)} 單日 ${maxT} 個鄉鎮` : null });
+    addFixed('multi_town', maxT, tr.multi_town_towns, dateT, { detail: true },
+        dayT !== null ? { count: cntT, date: ymd(dayT), max: maxT } : null);
 
     // 單年新解鎖村里
     const annualN = tr.annual_villages;
@@ -381,8 +384,8 @@ export function compute(R, S, opts = {}) {
         if (ts.length > bestYearN) { bestYearN = ts.length; bestYear = y; }
         if (yearDate === null && ts.length >= annualN) yearDate = ts[annualN - 1];
     }
-    add('annual', 'travel', '年度探險家', `單一年度新解鎖 ${annualN} 個村里`, 'calendar', 'gold', bestYearN, annualN, yearDate,
-        { detail: true, note: bestYear ? `最多：${bestYear} 年新解鎖 ${bestYearN} 個村里` : null });
+    addFixed('annual', bestYearN, annualN, yearDate, { detail: true },
+        bestYear ? { year: String(bestYear), max: bestYearN } : null);
 
     // 名稱
     const villName = v => {
@@ -404,8 +407,8 @@ export function compute(R, S, opts = {}) {
             ts.sort((a, b) => a - b);
             regularDate = ts.length >= regularN ? ts[regularN - 1] : null;
         }
-        add('regular', 'travel', '老地方', `同一個村里累積 ${fmtInt(regularN)} 張照片`, 'heart', 'silver', topN, regularN, regularDate,
-            { detail: true, note: top !== null ? `最多：${villName(top)} ${fmtInt(topN)} 張` : null });
+        addFixed('regular', topN, regularN, regularDate, { detail: true },
+            top !== null ? { place: villName(top), max: topN } : null);
     }
 
     const stats = { ok: true, mode, generated: Math.floor(Date.now() / 1000), summary, counties, towns, villages, achievements };

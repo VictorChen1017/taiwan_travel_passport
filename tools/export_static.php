@@ -260,6 +260,10 @@ if ($want('achievements')) {
 
     $places = [];
     $ids = [];
+    foreach ($cfg['fixed'] as $f) {   // 固定成就的 id 也不能和地點、節慶重複
+        if (isset($ids[$f['id']])) warn("成就 id 重複：{$f['id']}");
+        $ids[$f['id']] = true;
+    }
     foreach ($raw as $p) {
         if (isset($ids[$p['id']])) warn("成就 id 重複：{$p['id']}");
         $ids[$p['id']] = true;
@@ -320,7 +324,8 @@ if ($want('achievements')) {
         $kind = $f['kind'] ?? 'years';
         $out = ['id' => $f['id'], 'kind' => $kind, 'group' => 'festival', 'name' => $f['name'], 'desc' => $f['desc'],
                 'tier' => $f['tier'] ?? 'gold', 'icon' => $f['icon'] ?? 'star',
-                'scene' => $f['scene'] ?? 'xmas', 'radius' => (float)$f['radius']];
+                'scene' => $f['scene'] ?? 'xmas', 'radius' => (float)$f['radius'],
+                'summary' => $f['summary'] ?? ($kind === 'places' ? '已蓋 {count} / {total} 個章' : '已去過 {count} 年')];
         if ($kind === 'places') {
             $codes = array_column($f['places'], 0);
             if (count($codes) !== count(array_unique($codes))) warn("{$f['id']}：地點代號重複");
@@ -343,11 +348,17 @@ if ($want('achievements')) {
         '_format' => [
             'milestones' => '各層門檻 [數量, 等級]；全制霸一級由前端依實際總數加上',
             'travel' => '旅行成就門檻；regular_photos 只在照片模式使用',
+            'milestone_units' => '里程碑三層（county／town／village）的分區、圖示、名稱與說明模板；all_name／all_desc＝全制霸一級',
+            'fixed' => '程式固定產生的成就（里程碑首筆、制霸、四極全制霸、旅行）的文案；{target} 門檻、{count} 天數、{max} 最多、{date} 日期、{year} 年份、{place} 地名，數字加千分位',
+            'cards' => '集點卡的圖示；rail_part＝鐵道路線制霸的分區、圖示、說明模板',
             'places' => '地點類成就，判定三選一：points+radius（公尺）／villages（村里代碼）／areas（areas.topo.json 的 id）；four＝本島四極；rep＝以範圍判定者的代表點 [緯度, 經度]（手動紀錄用，ST_PointOnSurface）',
-            'festivals' => '節慶與民俗活動（集章卡）：kind years＝points+radius 內、hours [起, 迄] 點之間、seasons [[年份, 開城日, 閉城日（含）]] 期間有足跡，每年一個章（seasons 之後的年份用 default [月-日, 隔年月-日]）；kind places＝places 每個地點 radius 內有足跡一個章；scene＝像素場景',
+            'festivals' => '節慶與民俗活動（集章卡）：kind years＝points+radius 內、hours [起, 迄] 點之間、seasons [[年份, 開城日, 閉城日（含）]] 期間有足跡，每年一個章（seasons 之後的年份用 default [月-日, 隔年月-日]）；kind places＝places 每個地點 radius 內有足跡一個章；scene＝像素場景；summary＝成就卡摘要模板（{count} 章數、{total} 地點數）',
         ],
         'milestones' => $cfg['milestones'],
         'travel' => $cfg['travel'],
+        'milestone_units' => $cfg['milestone_units'],
+        'fixed' => $cfg['fixed'],
+        'cards' => $cfg['cards'],
         'places' => $places,
         'festivals' => $festivals,
     ]);
